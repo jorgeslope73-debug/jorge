@@ -125,7 +125,7 @@ function ShareLink({ room }: { room: string }) {
   )
 }
 
-function NetworkGame({ mode, leave }: { mode: MatchMode; leave: () => void }) {
+function NetworkGame({ mode, leave, shareOnCreate }: { mode: MatchMode; leave: () => void; shareOnCreate: boolean }) {
   const [state, setState] = useState(connecting)
   const [attempt, setAttempt] = useState(0)
   const session = useRef<OnlineMatch | null>(null)
@@ -144,7 +144,7 @@ function NetworkGame({ mode, leave }: { mode: MatchMode; leave: () => void }) {
     }
   }, [mode, attempt])
 
-  return <Board online={{
+  return <Board shareOnCreate={shareOnCreate} online={{
     mode, state, leave,
     play: (move) => session.current?.play(move),
     sendChat: (text) => session.current?.sendChat(text) ?? false,
@@ -153,6 +153,7 @@ function NetworkGame({ mode, leave }: { mode: MatchMode; leave: () => void }) {
 }
 
 export default function ChessGame() {
+  const [shareOnCreate, setShareOnCreate] = useState(false)
   const [mode, setMode] = useState<MatchMode | null>(() => {
     const room = new URLSearchParams(window.location.search).get('partida')
     return room === null ? null : { role: 'guest', room }
@@ -162,21 +163,29 @@ export default function ChessGame() {
     const url = new URL(window.location.href)
     url.searchParams.delete('partida')
     window.history.replaceState(null, '', url)
+    setShareOnCreate(false)
     setMode(null)
   }
 
-  return mode ? <NetworkGame mode={mode} leave={leave} /> : <Board createRoom={() => setMode({ role: 'host' })} />
+  function createRoom(share = false) {
+    setShareOnCreate(share)
+    setMode({ role: 'host' })
+  }
+
+  return mode ? <NetworkGame mode={mode} leave={leave} shareOnCreate={shareOnCreate} /> : <Board createRoom={createRoom} />
 }
 
-function Board({ online, createRoom }: { online?: OnlineBoard; createRoom?: () => void }) {
+function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineBoard; createRoom?: (share?: boolean) => void; shareOnCreate?: boolean }) {
   const moves = online?.state.moves ?? emptyMoves
   const [selected, setSelected] = useState<Square | null>(null)
   const [focusedSquare, setFocusedSquare] = useState<Square>(online?.mode.role === 'guest' ? 'e7' : 'e2')
   const [flipped, setFlipped] = useState(online?.mode.role === 'guest')
-  const [dialog, setDialog] = useState<GameDialog | null>(null)
+  const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
   const boardRef = useRef<HTMLDivElement>(null)
   const historyRef = useRef<HTMLDivElement>(null)
   const dialogTrigger = useRef<HTMLElement | null>(null)
+  const mobileShareRef = useRef<HTMLButtonElement>(null)
+  const desktopShareRef = useRef<HTMLButtonElement>(null)
 
   const game = useMemo(() => replay(moves), [moves])
   const history = game.history({ verbose: true })
@@ -196,6 +205,9 @@ function Board({ online, createRoom }: { online?: OnlineBoard; createRoom?: () =
   const files = flipped ? 'hgfedcba' : 'abcdefgh'
   const topColor = flipped ? 'w' : 'b'
   const bottomColor = flipped ? 'b' : 'w'
+  const showShare = !online || online.mode.role === 'host'
+  const roomReady = Boolean(online?.state.room)
+  const dialogOpen = dialog !== null && (dialog.type !== 'share' || roomReady)
 
   useEffect(() => {
     const panel = historyRef.current
@@ -256,9 +268,19 @@ function Board({ online, createRoom }: { online?: OnlineBoard; createRoom?: () =
   return (
     <div className={online ? 'chess-page chess-page--network' : 'chess-page'}>
       <main className="chess-main">
-        <div className="chess-heading">
+        <div className={showShare ? 'chess-heading' : 'chess-heading chess-heading--guest'}>
           <h1>Ajedrez</h1>
           <p>Partida en red</p>
+          {showShare && (
+            <button type="button" ref={mobileShareRef} className="chess-control chess-control--primary chess-mobile-share"
+              disabled={Boolean(online && !roomReady)}
+              onClick={(event) => {
+                if (!online) createRoom?.(true)
+                else showDialog('share', event.currentTarget)
+              }}>
+              <Link2 size={17} aria-hidden="true" /> {online?.state.status === 'connecting' && !roomReady ? 'Creando partida…' : 'Compartir partida'}
+            </button>
+          )}
         </div>
 
         <div className={online ? 'chess-layout chess-layout--network' : 'chess-layout'}>
@@ -351,7 +373,7 @@ function Board({ online, createRoom }: { online?: OnlineBoard; createRoom?: () =
               {online ? (
                 <>
                   {online.mode.role === 'host' && online.state.room && (
-                    <button type="button" className="chess-control chess-control--primary" onClick={(event) => showDialog('share', event.currentTarget)}><Link2 size={17} aria-hidden="true" /> Compartir partida</button>
+                    <button type="button" ref={desktopShareRef} className="chess-control chess-control--primary chess-desktop-share" onClick={(event) => showDialog('share', event.currentTarget)}><Link2 size={17} aria-hidden="true" /> Compartir partida</button>
                   )}
                   {(online.state.status === 'error' && !online.state.room || online.mode.role === 'guest' && online.state.status === 'disconnected') && (
                     <button type="button" className="chess-control" onClick={online.retry}><RotateCcw size={17} aria-hidden="true" /> Reintentar conexión</button>
@@ -363,21 +385,22 @@ function Board({ online, createRoom }: { online?: OnlineBoard; createRoom?: () =
                   <a className="chess-lobby-link" href={window.location.pathname} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" /> Otra partida en otra pestaña</a>
                 </>
               ) : (
-                <button type="button" className="chess-control chess-control--primary" onClick={createRoom}><Users size={17} aria-hidden="true" /> Crear partida en red <ChevronRight className="chess-control-arrow" size={17} aria-hidden="true" /></button>
+                <button type="button" className="chess-control chess-control--primary" onClick={() => createRoom?.()}><Users size={17} aria-hidden="true" /> Crear partida en red <ChevronRight className="chess-control-arrow" size={17} aria-hidden="true" /></button>
               )}
             </div>
           </aside>
         </div>
       </main>
 
-      <Dialog.Root open={dialog !== null} onOpenChange={(open) => { if (!open) setDialog(null) }}>
+      <Dialog.Root open={dialogOpen} onOpenChange={(open) => { if (!open) setDialog(null) }}>
         <Dialog.Portal>
           <Dialog.Overlay className="chess-dialog-overlay" />
           <Dialog.Content
             className="chess-dialog"
             onCloseAutoFocus={(event) => {
               event.preventDefault()
-              dialogTrigger.current?.focus()
+              const target = [dialogTrigger.current, mobileShareRef.current, desktopShareRef.current].find((element) => element && element.getClientRects().length > 0)
+              target?.focus()
             }}
           >
             {dialog?.type === 'promotion' ? (
