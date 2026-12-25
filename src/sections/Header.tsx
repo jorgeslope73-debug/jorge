@@ -20,7 +20,13 @@ const Header = () => {
         </div>
 
         {/* Language Switcher */}
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-3 sm:gap-6">
+          <a
+            href="?ajedrez"
+            className="rounded border border-[#d6bb65] px-2 py-1 text-sm font-semibold text-[#665016] hover:bg-[#fcf4da] sm:px-3"
+          >
+            Ajedrez
+          </a>
           <button
             onClick={() => setActiveLang('es')}
             className={`flex items-center gap-2 transition-all duration-150 ${
