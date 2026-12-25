@@ -25,6 +25,7 @@ export type Board3DState = {
   focused: Square | null
   motion: Motion | null
   movingPieces: Journey[]
+  introRound: number | null
 }
 
 type MovingMesh = { mesh: Mesh; start: Vector3; end: Vector3; promotion?: PieceSymbol }
@@ -33,6 +34,7 @@ export type Board3DProps = {
   onReady: (ready: boolean) => void
   onPick: (square: Square) => void
   onFinished: (id: string) => void
+  onIntroFinished: (round: number) => void
 }
 
 const light = new ThreeColor('#d2c9dd')
@@ -40,6 +42,11 @@ const dark = new ThreeColor('#80738f')
 const gold = new ThreeColor('#f3cb76')
 const normalFrame = new ThreeColor('#493952')
 const duration = 960
+const introDuration = 2850
+function smooth(t: number) {
+  const p = Math.min(1, Math.max(0, t))
+  return p * p * (3 - 2 * p)
+}
 
 function world(square: Square, flipped: boolean) {
   const col = square.charCodeAt(0) - 97
@@ -93,12 +100,15 @@ class ChessScene {
   private renderer: WebGLRenderer
   private surface: HTMLDivElement
   private finish: (id: string) => void
+  private finishIntro: (round: number) => void
   private ready: () => void
   private fail: () => void
   private scene = new Scene()
   private camera = new OrthographicCamera(-4.5, 4.5, 4.5, -4.5, .1, 50)
   private raycaster = new Raycaster()
-  private modelGeometry = makePieceGeometries()
+  private models = makePieceGeometries()
+  private modelGeometry = this.models.relief
+  private introGeometry = this.models.flight
   private pieceMaterial = {
     w: new MeshStandardMaterial({ color: '#d1b991', roughness: .48, metalness: .02 }),
     b: new MeshStandardMaterial({ color: '#555b69', roughness: .40, metalness: .04 }),
@@ -133,6 +143,10 @@ class ChessScene {
   private captured: Mesh | null = null
   private observer: ResizeObserver
   private state: Board3DState | null = null
+  private introRound: number | null = null
+  private introStart: number | null = null
+  private introFrameTime: number | null = null
+  private introFinishedRound: number | null = null
   private animationStart = 0
   private animationId: string | null = null
   private finishedId: string | null = null
@@ -143,11 +157,12 @@ class ChessScene {
   private width = 0
   private height = 0
 
-  constructor(surface: HTMLDivElement, renderer: WebGLRenderer, finish: (id: string) => void, ready: () => void, fail: () => void) {
+  constructor(surface: HTMLDivElement, renderer: WebGLRenderer, finish: (id: string) => void, finishIntro: (round: number) => void, ready: () => void, fail: () => void) {
     // All rendering is on demand. No game loop runs while the position is static.
     this.renderer = renderer
     this.surface = surface
     this.finish = finish
+    this.finishIntro = finishIntro
     this.ready = ready
     this.fail = fail
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -238,11 +253,13 @@ class ChessScene {
   }
 
   private createPiece(piece: { color: Color; type: PieceSymbol }, ghost = false) {
-    const mesh = new Mesh(this.modelGeometry[piece.type], ghost ? this.ghostMaterial[piece.color] : this.pieceMaterial[piece.color])
+    const geometry = !ghost && this.introRound !== null && this.introFinishedRound !== this.introRound
+      ? this.introGeometry[piece.type] : this.modelGeometry[piece.type]
+    const mesh = new Mesh(geometry, ghost ? this.ghostMaterial[piece.color] : this.pieceMaterial[piece.color])
     mesh.castShadow = !ghost
     mesh.receiveShadow = !ghost
     if (!ghost) {
-      const outline = new Mesh(this.modelGeometry[piece.type], this.outlineMaterial[piece.color])
+      const outline = new Mesh(geometry, this.outlineMaterial[piece.color])
       outline.name = 'piece-outline'
       mesh.add(outline)
     }
@@ -285,6 +302,11 @@ class ChessScene {
     if (this.disposed || this.failed) return
     try {
       this.state = state
+      if (state.introRound !== this.introRound) {
+        this.introRound = state.introRound
+        this.introStart = null
+        this.introFrameTime = null
+      }
       const id = state.motion?.id ?? null
       if (id !== this.animationId) {
         this.animationId = id
@@ -373,13 +395,47 @@ class ChessScene {
         this.captured.scale.setScalar(Math.max(.001, scale))
         this.captured.visible = scale > .005
       }
-      // Fixed true overhead camera. Use equal world units on each axis so every square
-      // stays perfectly square, including during moves and replay.
-      this.camera.position.set(0, 13, 0)
-      this.camera.up.set(0, 0, -1)
-      this.camera.lookAt(0, 0, 0)
+      const intro = this.introRound !== null && this.introFinishedRound !== this.introRound
+      const firstIntroFrame = intro && this.introStart === null
+      if (firstIntroFrame) this.introStart = time
+      else if (intro && this.introFrameTime !== null) {
+        // Never skip most of the flyover because of shader compilation or a
+        // temporarily stalled GPU. Limit advancement across an unusually slow frame.
+        this.introStart! += Math.max(0, time - this.introFrameTime - 500)
+      }
+      if (intro) this.introFrameTime = time
+      const progress = intro ? Math.min(1, Math.max(0, (time - this.introStart!) / introDuration)) : 1
+      let viewSize = 4.34
+      if (intro && progress < 1) {
+        // Sweep from a close, low diagonal view over the player’s pieces,
+        // travel towards the centre and then climb smoothly to the overhead view.
+        const glide = smooth(progress)
+        const climb = smooth((progress - .14) / .86)
+        const angle = 72 * (1 - climb) * Math.PI / 180
+        const azimuth = (-49 * (1 - glide) + 24 * Math.sin(Math.PI * progress)) * Math.PI / 180
+        const target = new Vector3(1.7 * (1 - glide), .20 * (1 - climb), 2.45 * (1 - glide))
+        this.camera.up.set(0, 1, 0)
+        this.camera.position.set(
+          target.x + 13 * Math.sin(angle) * Math.sin(azimuth),
+          target.y + 13 * Math.cos(angle),
+          target.z + 13 * Math.sin(angle) * Math.cos(azimuth),
+        )
+        this.camera.lookAt(target)
+        viewSize = 2.65 + 1.69 * smooth((progress - .08) / .87)
+      } else {
+        // Exact overhead for the entire game, including moves and replay.
+        this.camera.position.set(0, 13, 0)
+        this.camera.up.set(0, 0, -1)
+        this.camera.lookAt(0, 0, 0)
+      }
+      if (intro) {
+        const relief = smooth((progress - .53) / .42)
+        this.pieces.traverse(object => {
+          if (object instanceof Mesh && object.morphTargetInfluences) object.morphTargetInfluences[0] = relief
+        })
+      }
       const ratio = this.width / this.height
-      const halfHeight = 4.34 / Math.min(1, ratio)
+      const halfHeight = viewSize / Math.min(1, ratio)
       const halfWidth = halfHeight * ratio
       this.camera.left = -halfWidth
       this.camera.right = halfWidth
@@ -387,11 +443,21 @@ class ChessScene {
       this.camera.bottom = -halfHeight
       this.camera.updateProjectionMatrix()
       this.renderer.render(this.scene, this.camera)
+      if (firstIntroFrame) {
+        // The first draw may compile shaders. Start counting only once drawn.
+        this.introStart = performance.now()
+        this.introFrameTime = this.introStart
+      }
       // A context alone is not enough: reveal the board only after the actual
       // position has been rendered successfully into its canvas.
       if (!this.firstFrame) {
         this.firstFrame = true
         this.ready()
+      }
+      if (intro && progress < 1) this.requestRender()
+      else if (intro && this.introRound !== null) {
+        this.introFinishedRound = this.introRound
+        this.finishIntro(this.introRound)
       }
       if (motion && t < 1) this.requestRender()
       else if (motion && this.finishedId !== motion.id) {
@@ -403,6 +469,13 @@ class ChessScene {
 
   pick(clientX: number, clientY: number): Square | null {
     if (this.failed || this.disposed || !this.state || this.state.motion) return null
+    // A tap on the flyover skips it rather than selecting a square in perspective.
+    if (this.introRound !== null && this.introFinishedRound !== this.introRound) {
+      this.introFrameTime = performance.now()
+      this.introStart = this.introFrameTime - introDuration
+      this.requestRender()
+      return null
+    }
     const rect = this.renderer.domElement.getBoundingClientRect()
     if (!rect.width || !rect.height) return null
     this.raycaster.setFromCamera(new Vector2(
@@ -422,7 +495,7 @@ class ChessScene {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.contextLost)
     for (const tile of this.tiles) tile.material.dispose()
     for (const geometry of [
-      ...Object.values(this.modelGeometry), this.tileGeometry, this.frameGeometry,
+      ...Object.values(this.modelGeometry), ...Object.values(this.introGeometry), this.tileGeometry, this.frameGeometry,
       this.rimGeometry, this.labelsGeometry, this.dotGeometry, this.ringGeometry,
       this.arrowGeometry, this.arrowHeadGeometry,
     ]) geometry.dispose()
@@ -441,19 +514,21 @@ class ChessScene {
   }
 }
 
-export default function Board3D({ state, onReady, onPick, onFinished }: Board3DProps) {
+export default function Board3D({ state, onReady, onPick, onFinished, onIntroFinished }: Board3DProps) {
   const surface = useRef<HTMLDivElement>(null)
   const scene = useRef<ChessScene | null>(null)
   const finished = useRef(onFinished)
+  const introFinished = useRef(onIntroFinished)
 
   useEffect(() => { finished.current = onFinished }, [onFinished])
+  useEffect(() => { introFinished.current = onIntroFinished }, [onIntroFinished])
   useEffect(() => {
     if (!surface.current) return
     let current: ChessScene | null = null
     let renderer: WebGLRenderer | null = null
     try {
       renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-      current = new ChessScene(surface.current, renderer, id => finished.current(id), () => onReady(true), () => {
+      current = new ChessScene(surface.current, renderer, id => finished.current(id), round => introFinished.current(round), () => onReady(true), () => {
         onReady(false)
         current?.dispose()
         scene.current = null

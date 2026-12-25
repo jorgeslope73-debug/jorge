@@ -433,6 +433,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const flipped = playerColor === 'b'
   const [saveFeedback, setSaveFeedback] = useState<{ key: string; ok: boolean; text: string } | null>(null)
   const [motionEnabled] = useState(savedMotionPreference)
+  const [introFinishedRound, setIntroFinishedRound] = useState<number | null>(null)
   const [tracedMove, setTracedMove] = useState<string | null>(null)
   const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
   const [dismissedResult, setDismissedResult] = useState<{ round: number; rivalReady: boolean } | null>(null)
@@ -453,6 +454,9 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const turn = game.turn()
   const connected = online?.state.status === 'ready'
   const round = online?.state.round ?? 1
+  // Only an empty, newly connected round gets the flyover; resumes and ongoing
+  // positions remain instantly playable. Reduced-motion mode skips it.
+  const introRound = connected && moves.length === 0 && !flatReady && introFinishedRound !== round && !prefersReducedMotion() ? round : null
   const { motion, finish: finishMotion, replayLast } = useBoardMotion(round, moves.length, flipped, connected, motionEnabled, lastMove)
   const movingPieces = motion ? travellingPieces(motion.move) : []
   const lastPieces = lastMove ? travellingPieces(lastMove) : []
@@ -462,7 +466,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const showTrace = Boolean(lastMove && !motion && !selected && (lastMove.color !== playerColor || tracedMove === lastMoveKey))
   const replayDisabled = Boolean(motion || online?.state.pending)
   const myTurn = connected && !over && !online.state.pending && playerColor === turn
-  const canPlay = myTurn && !motion && !threeLoading
+  const canPlay = myTurn && !motion && !threeLoading && introRound === null
   const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
   const checkedSquare = inCheck ? board.flat().find(piece => piece?.type === 'k' && piece.color === turn)?.square ?? null : null
   const opponent = turn === 'w' ? 'b' : 'w'
@@ -592,7 +596,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                 onAnimationEnd={(event) => {
                   if (motion && event.target === event.currentTarget && event.animationName.startsWith('chess-camera-')) finishMotion(motion.id)
                 }}>
-                <div className={`chess-board${threeReady ? ' chess-board--3d' : threeLoading ? ' chess-board--loading' : ''}`} role="grid" aria-label="Tablero de ajedrez" aria-busy={threeLoading || undefined} ref={boardRef}
+                <div className={`chess-board${threeReady ? ' chess-board--3d' : threeLoading ? ' chess-board--loading' : ''}`} role="grid" aria-label="Tablero de ajedrez" aria-busy={(threeLoading || introRound !== null) || undefined} data-intro={introRound !== null && threeReady ? true : undefined} ref={boardRef}
                   onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false)
                   }}>
@@ -622,7 +626,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                                 aria-label={destination ? `${label}, movimiento legal` : label}
                                 aria-pressed={active && canPlay}
                                 aria-disabled={!canPlay || undefined}
-                                tabIndex={!threeLoading && square === focusedSquare ? 0 : -1}
+                                tabIndex={!threeLoading && introRound === null && square === focusedSquare ? 0 : -1}
                                 onFocus={(event) => {
                                   setFocusedSquare(square)
                                   setKeyboardFocus(event.currentTarget.matches(':focus-visible'))
@@ -651,8 +655,8 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                     <Board3D state={{
                       board, flipped, myTurn, selected: canPlay ? selected : null, legalMoves, lastPieces,
                       trace: showTrace ? lastPieces : [], checked: checkedSquare,
-                      focused: keyboardFocus ? focusedSquare : null, motion, movingPieces,
-                    }} onReady={handleThreeReady} onPick={choose3DSquare} onFinished={finishMotion} />
+                      focused: keyboardFocus ? focusedSquare : null, motion, movingPieces, introRound,
+                    }} onReady={handleThreeReady} onPick={choose3DSquare} onFinished={finishMotion} onIntroFinished={setIntroFinishedRound} />
                   </Suspense>
                 </div>
               </div>

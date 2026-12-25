@@ -76,7 +76,7 @@ function mitre() {
   }).translate(0, 0, -.1275)
 }
 
-export function makePieceGeometries(): Record<PieceSymbol, BufferGeometry> {
+export function makePieceGeometries(): { relief: Record<PieceSymbol, BufferGeometry>; flight: Record<PieceSymbol, BufferGeometry> } {
   const pawn = combine([
     lathe([...foot, [.17, .27], [.12, .39], [.11, .46], [.16, .49], [.16, .52], [.10, .55], [0, .55]]),
     ball(.155, 0, .64),
@@ -121,8 +121,10 @@ export function makePieceGeometries(): Record<PieceSymbol, BufferGeometry> {
   // chessman is almost circular from above; this local pose retains the familiar
   // front silhouette without tilting or distorting the board/cell coordinates.
   const models: Record<PieceSymbol, BufferGeometry> = { p: pawn, r: rook, n: knight, b: bishop, q: queen, k: king }
+  const flight = {} as Record<PieceSymbol, BufferGeometry>
   const heights: Record<PieceSymbol, number> = { p: .69, r: .84, n: .89, b: .87, q: .91, k: .92 }
   for (const [type, geometry] of Object.entries(models) as [PieceSymbol, BufferGeometry][]) {
+    const upright = geometry.clone()
     geometry.rotateX(-72 * Math.PI / 180)
     geometry.computeBoundingBox()
     const bounds = geometry.boundingBox!
@@ -136,6 +138,13 @@ export function makePieceGeometries(): Record<PieceSymbol, BufferGeometry> {
     geometry.translate(-(posed.min.x + posed.max.x) / 2, .015 - posed.min.y, -(posed.min.z + posed.max.z) / 2)
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()
+    // The flyover uses upright models. A GPU morph makes a seamless transition
+    // to the exact same relief geometry used during the overhead game.
+    upright.morphAttributes.position = [geometry.getAttribute('position').clone()]
+    upright.morphAttributes.normal = [geometry.getAttribute('normal').clone()]
+    upright.computeBoundingBox()
+    upright.computeBoundingSphere()
+    flight[type] = upright
   }
-  return models
+  return { relief: models, flight }
 }
