@@ -44,7 +44,7 @@ button { font: inherit; }
   gap: clamp(20px, 3.5vw, 36px);
 }
 
-.chess-layout--network { grid-template-areas: 'board panel' 'chat panel'; }
+.chess-layout--network { grid-template-areas: 'chat panel' 'board panel'; grid-template-rows: auto 1fr; }
 .chess-layout--network .chess-play { grid-area: board; }
 .chess-layout--network .chess-panel { grid-area: panel; }
 
@@ -87,6 +87,12 @@ button { font: inherit; }
   color: #e4d3ff;
   font-size: 0.72rem;
   font-weight: 650;
+}
+
+.chess-player-turn--self {
+  background: #236743;
+  color: #e2ffea;
+  box-shadow: inset 0 0 0 1px #5dbd85, 0 0 9px #5dbd8530;
 }
 
 .chess-captures {
@@ -423,7 +429,7 @@ button { font: inherit; }
 .chess-chat-messages .chess-chat-own { align-self: flex-end; background: #49345d; }
 .chess-chat-messages .chess-chat-empty { padding: 0; background: transparent; color: var(--chess-muted); }
 .chess-chat-messages li span { display: block; color: var(--chess-accent); font-size: 0.69rem; font-weight: 650; }
-.chess-chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px; border-top: 1px solid var(--chess-border); }
+.chess-chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px; border-bottom: 1px solid var(--chess-border); }
 .chess-chat-form input { width: 100%; padding: 7px; border: 1px solid var(--chess-border); border-radius: 7px; background: #18151f; color: var(--chess-ink); font: inherit; font-size: 0.78rem; }
 .chess-chat-form input::placeholder { color: var(--chess-muted); }
 .chess-chat-form .chess-control { min-height: 36px; }
@@ -541,7 +547,7 @@ button { font: inherit; }
 
 @media (min-width: 1060px) {
   .chess-page--network .chess-main { width: min(100% - 48px, 1196px); max-width: none; }
-  .chess-layout--network { grid-template-columns: minmax(190px, 220px) minmax(0, 1fr) minmax(245px, 285px); grid-template-areas: 'chat board panel'; gap: 22px; }
+  .chess-layout--network { grid-template-columns: minmax(190px, 220px) minmax(0, 1fr) minmax(245px, 285px); grid-template-areas: 'chat board panel'; grid-template-rows: auto; gap: 22px; }
   .chess-chat { margin-top: 51px; }
 }
 
@@ -549,9 +555,30 @@ button { font: inherit; }
   .chess-page--network .chess-main { max-width: clamp(990px, calc(100svh + 310px), 1196px); }
 }
 
+@media (max-width: 1059px) {
+  .chess-chat { border-radius: 10px; }
+  .chess-chat h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .chess-chat-form { padding: 6px; }
+  .chess-chat-form input { min-width: 0; font-size: 16px; }
+  .chess-chat-form .chess-control { min-height: 42px; min-width: 44px; }
+  .chess-chat-messages { height: 66px; padding: 6px; gap: 3px; overscroll-behavior-y: contain; }
+  .chess-chat-messages li { padding: 3px 7px; }
+  .chess-chat-messages li span { display: inline; margin-right: 5px; }
+  .chess-chat-messages li p { display: inline; }
+}
+
 @media (max-width: 740px) {
   .chess-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .chess-layout--network { grid-template-areas: 'board' 'panel' 'chat'; }
+  .chess-layout--network { grid-template-areas: 'chat' 'board' 'panel'; grid-template-rows: auto auto auto; row-gap: 9px; }
   .chess-main { max-width: 620px; padding-top: 12px; }
   .chess-page--network .chess-main { padding-top: 12px; }
   .chess-heading { margin-bottom: 10px; }

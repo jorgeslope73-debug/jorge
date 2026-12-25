@@ -228,7 +228,7 @@ function Player({ color, active, moves, isYou }: { color: Color; active: boolean
           {captures.map((piece, index) => <Piece color={capturedColor} type={piece} key={index} />)}
         </span>
       )}
-      {active && <span className="chess-player-turn">En turno</span>}
+      {active && <span className={isYou ? 'chess-player-turn chess-player-turn--self' : 'chess-player-turn'}>{isYou ? 'Tu turno' : 'En turno'}</span>}
     </div>
   )
 }
@@ -574,7 +574,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
         <div className={online ? 'chess-layout chess-layout--network' : 'chess-layout'}>
           {online && <MatchChat messages={online.state.chat} connected={connected} playerColor={playerColor} send={online.sendChat} />}
           <section aria-label="Partida de ajedrez" className="chess-play">
-            <Player color={topColor} active={connected && !over && turn === topColor} moves={history} isYou={topColor === playerColor} />
+            <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
               <div className="chess-board-frame" data-motion={motion ? String(moves.length % 2) : undefined}
                 data-flat-motion={motion && !motion.tilt ? true : undefined}
@@ -630,7 +630,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
               </div>
             </div>
 
-            <Player color={bottomColor} active={connected && !over && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
+            <Player color={bottomColor} active={connected && !over && !online.state.pending && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
             {showFeedback && (
               <div ref={feedbackRef} tabIndex={-1} className={`chess-board-feedback chess-feedback--${status.tone}`} role="status" aria-atomic="true">
                 <div className="chess-feedback-heading">
