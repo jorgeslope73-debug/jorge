@@ -5,10 +5,12 @@ import type { DataConnection } from 'peerjs'
 
 export type MatchMode = { role: 'host' } | { role: 'guest'; room: string }
 export type MatchStatus = 'connecting' | 'waiting' | 'ready' | 'disconnected' | 'error'
+export type ChatMessage = { id: number; color: 'w' | 'b'; text: string }
 export type MatchState = {
   status: MatchStatus
   room: string | null
   moves: string[]
+  chat: ChatMessage[]
   pending: boolean
   message: string
 }
@@ -17,9 +19,11 @@ const channelLabel = 'jorge-ajedrez-v1'
 const idPattern = /^[a-zA-Z0-9_-]{1,96}$/
 const squarePattern = /^[a-h][1-8]$/
 const timeoutMs = 18000
+const chatLimit = 80
+const chatLength = 240
 
 export function initialMatchState(): MatchState {
-  return { status: 'connecting', room: null, moves: [], pending: false, message: '' }
+  return { status: 'connecting', room: null, moves: [], chat: [], pending: false, message: '' }
 }
 
 function guestToken(room: string) {
@@ -43,6 +47,11 @@ function moveFrom(data: Record<string, unknown>) {
   if (promotion === undefined) return { from, to }
   if (typeof promotion === 'string' && /^[qrbn]$/.test(promotion)) return { from, to, promotion }
   return null
+}
+
+function isChatMessage(data: unknown): data is ChatMessage {
+  return record(data) && Number.isSafeInteger(data.id) && (data.color === 'w' || data.color === 'b') &&
+    typeof data.text === 'string' && data.text.length > 0 && data.text.length <= chatLength
 }
 
 export class OnlineMatch {
@@ -144,6 +153,11 @@ export class OnlineMatch {
         if (previous !== connection) previous?.close()
         this.set({ status: 'ready', message: '' })
         this.sendState()
+        for (let index = 0; index < this.state.chat.length; index += 12) {
+          void connection.send({ type: 'chat-messages', messages: this.state.chat.slice(index, index + 12) })
+        }
+      } else if (this.active === connection && data.type === 'chat' && typeof data.text === 'string') {
+        this.appendChat('b', data.text)
       } else if (this.active === connection && data.type === 'move') {
         const move = moveFrom(data)
         const played = move && data.revision === this.state.moves.length && this.game.turn() === 'b' && this.apply(move)
@@ -165,14 +179,20 @@ export class OnlineMatch {
         this.fail('La partida ya tiene dos jugadores.')
         return
       }
+      if (data.type === 'chat-messages' && Array.isArray(data.messages) && data.messages.length <= 12 && data.messages.every(isChatMessage)) {
+        const lastId = this.state.chat.at(-1)?.id ?? 0
+        this.set({ chat: [...this.state.chat, ...data.messages.filter(({ id }) => id > lastId)].slice(-chatLimit) })
+        return
+      }
       if (data.type !== 'state' || !Array.isArray(data.moves) || data.moves.length > 20000 || data.moves.length < this.state.moves.length) return
       if (!data.moves.every((move): move is string => typeof move === 'string' && move.length <= 12)) return
       try {
         const position = new Chess()
         for (const move of data.moves) position.move(move)
       } catch { return }
-      window.clearTimeout(this.timer)
-      this.set({ status: 'ready', moves: data.moves, pending: false, message: data.invalid ? 'La jugada no se pudo aplicar. Prueba otra vez.' : '' })
+      const pending = this.state.pending && data.moves.length === this.state.moves.length && data.invalid !== true
+      if (!pending) window.clearTimeout(this.timer)
+      this.set({ status: 'ready', moves: data.moves, pending, message: data.invalid === true ? 'La jugada no se pudo aplicar. Prueba otra vez.' : '' })
     })
     const disconnected = () => {
       if (this.closed || this.active !== connection) return
@@ -195,6 +215,22 @@ export class OnlineMatch {
 
   private sendState(invalid = false) {
     if (this.active?.open) void this.active.send({ type: 'state', moves: this.state.moves, invalid })
+  }
+
+  private appendChat(color: ChatMessage['color'], text: string) {
+    const id = (this.state.chat.at(-1)?.id ?? 0) + 1
+    const message = text.trim()
+    if (!message || message.length > chatLength) return
+    const entry = { id, color, text: message }
+    this.set({ chat: [...this.state.chat, entry].slice(-chatLimit) })
+    if (this.active?.open) void this.active.send({ type: 'chat-messages', messages: [entry] })
+  }
+
+  sendChat(text: string) {
+    if (this.state.status !== 'ready' || !this.active?.open || !text.trim() || text.length > chatLength) return false
+    if (this.mode.role === 'host') this.appendChat('w', text)
+    else void this.active.send({ type: 'chat', text })
+    return true
   }
 
   play(move: Move) {
