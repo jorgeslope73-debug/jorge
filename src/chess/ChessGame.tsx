@@ -59,13 +59,15 @@ function gameStatus(game: Chess, hasMoves: boolean) {
   return { title: `Turno de ${turn.toLowerCase()}`, detail }
 }
 
-function Player({ color, active, moves }: { color: Color; active: boolean; moves: Move[] }) {
+function Player({ color, active, moves, isYou }: { color: Color; active: boolean; moves: Move[]; isYou: boolean }) {
   const capturedColor = color === 'w' ? 'b' : 'w'
   const captures = moves.flatMap((move) => move.color === color && move.captured ? [move.captured] : [])
   return (
     <div className="chess-player">
       <span className="chess-player-icon"><Piece color={color} type="k" /></span>
-      <span className="chess-player-name">{colorNames[color]}</span>
+      <span className={isYou ? 'chess-player-name chess-player-name--self' : 'chess-player-name'}>
+        {isYou && <span className="chess-player-you">Tú · </span>}{colorNames[color]}
+      </span>
       {captures.length > 0 && (
         <span className="chess-captures" role="img" aria-label={`${colorNames[color]} han capturado ${captures.map((piece) => pieceNames[piece]).join(', ')}`}>
           {captures.map((piece, index) => <Piece color={capturedColor} type={piece} key={index} />)}
@@ -195,7 +197,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const over = game.isGameOver()
   const inCheck = game.inCheck()
   const turn = game.turn()
-  const playerColor = online?.mode.role === 'host' ? 'w' : 'b'
+  const playerColor = online?.mode.role === 'guest' ? 'b' : 'w'
   const connected = online?.state.status === 'ready'
   const canPlay = connected && !over && !online.state.pending && playerColor === turn
   const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
@@ -286,7 +288,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
         <div className={online ? 'chess-layout chess-layout--network' : 'chess-layout'}>
           {online && <MatchChat messages={online.state.chat} connected={connected} playerColor={playerColor} send={online.sendChat} />}
           <section aria-label="Partida de ajedrez" className="chess-play">
-            <Player color={topColor} active={connected && !over && turn === topColor} moves={history} />
+            <Player color={topColor} active={connected && !over && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-frame">
               <div className="chess-board" role="grid" aria-label="Tablero de ajedrez" ref={boardRef}>
                 {board.map((row, rowIndex) => {
@@ -333,7 +335,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
               </div>
             </div>
 
-            <Player color={bottomColor} active={connected && !over && turn === bottomColor} moves={history} />
+            <Player color={bottomColor} active={connected && !over && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
           </section>
 
           <aside className={online ? 'chess-panel chess-panel--online' : 'chess-panel chess-panel--lobby'} aria-label="Estado y controles de la partida">

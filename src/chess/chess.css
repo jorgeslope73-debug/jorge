@@ -69,6 +69,7 @@ button { font: inherit; }
 
 .chess-player-icon { width: 35px; height: 35px; }
 .chess-player-name { flex: 0 0 auto; font-size: 0.86rem; font-weight: 650; }
+.chess-player-you { display: none; }
 
 .chess-player-turn {
   flex: 0 0 auto;
@@ -376,6 +377,15 @@ button { font: inherit; }
   .chess-heading p { display: none; }
   .chess-heading .chess-mobile-share { display: flex; width: 100%; }
   .chess-controls .chess-desktop-share { display: none; }
+  .chess-player-you { display: inline; }
+  .chess-player-name:not(.chess-player-name--self) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .chess-panel { min-height: 0; margin-top: 0; grid-template-rows: auto minmax(100px, 1fr) auto; }
   .chess-panel--online { grid-template-rows: auto auto minmax(100px, 1fr) auto; }
   .chess-panel--lobby { display: none; }
