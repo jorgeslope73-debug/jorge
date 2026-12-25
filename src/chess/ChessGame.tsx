@@ -45,18 +45,43 @@ function moveLabel(move: Move) {
   return move.san.replace(/[KQRBN]/g, (piece) => spanishNotation[piece])
 }
 
-function gameStatus(game: Chess, hasMoves: boolean) {
-  const turn = colorNames[game.turn()]
+type StatusTone = 'normal' | 'check' | 'win' | 'loss' | 'draw'
+type GameStatus = { title: string; detail: string; tone: StatusTone }
+
+function gameStatus(game: Chess, hasMoves: boolean, playerColor: Color): GameStatus {
+  const myTurn = game.turn() === playerColor
   if (game.isCheckmate()) {
-    const winner = colorNames[game.turn() === 'w' ? 'b' : 'w']
-    return { title: `Ganan las ${winner.toLowerCase()}`, detail: 'Jaque mate' }
+    const winner = game.turn() === 'w' ? 'b' : 'w'
+    const win = winner === playerColor
+    return {
+      title: win ? '¡Has ganado!' : 'Has perdido',
+      detail: `Jaque mate. Ha ganado el jugador ${winner === 'w' ? 1 : 2} (${colorNames[winner].toLowerCase()}).`,
+      tone: win ? 'win' : 'loss',
+    }
   }
-  if (game.isStalemate()) return { title: 'Tablas', detail: 'Rey ahogado' }
-  if (game.isInsufficientMaterial()) return { title: 'Tablas', detail: 'Material insuficiente' }
-  if (game.isThreefoldRepetition()) return { title: 'Tablas', detail: 'Triple repetición' }
-  if (game.isDrawByFiftyMoves()) return { title: 'Tablas', detail: 'Regla de los cincuenta movimientos' }
-  const detail = game.inCheck() ? 'Jaque' : hasMoves ? 'Elige una pieza para mover' : 'Las blancas empiezan'
-  return { title: `Turno de ${turn.toLowerCase()}`, detail }
+  if (game.isStalemate()) return { title: 'Tablas', detail: 'Rey ahogado.', tone: 'draw' }
+  if (game.isInsufficientMaterial()) return { title: 'Tablas', detail: 'Material insuficiente.', tone: 'draw' }
+  if (game.isThreefoldRepetition()) return { title: 'Tablas', detail: 'Triple repetición.', tone: 'draw' }
+  if (game.isDrawByFiftyMoves()) return { title: 'Tablas', detail: 'Regla de los cincuenta movimientos.', tone: 'draw' }
+  if (game.inCheck()) return {
+    title: myTurn ? '¡Estás en jaque!' : '¡Has dado jaque!',
+    detail: myTurn ? 'Protege tu rey.' : 'Tu rival debe proteger su rey.',
+    tone: 'check',
+  }
+  return {
+    title: myTurn ? 'Tu turno' : 'Turno del rival',
+    detail: hasMoves ? (myTurn ? 'Elige una pieza para mover.' : 'Espera la jugada del rival.') : 'Las blancas empiezan.',
+    tone: 'normal',
+  }
+}
+
+function describeMove(move: Move, playerColor: Color) {
+  const who = move.color === playerColor ? 'Tú' : 'Rival'
+  if (move.san.startsWith('O-O-O')) return `${who}: enroque largo.`
+  if (move.san.startsWith('O-O')) return `${who}: enroque corto.`
+  const capture = move.captured ? ` · captura: ${pieceNames[move.captured]}` : ''
+  const promotion = move.promotion ? ` · corona a ${pieceNames[move.promotion]}` : ''
+  return `${who}: ${pieceNames[move.piece]} ${move.from} → ${move.to}${capture}${promotion}`
 }
 
 function Player({ color, active, moves, isYou }: { color: Color; active: boolean; moves: Move[]; isYou: boolean }) {
@@ -183,11 +208,14 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const [focusedSquare, setFocusedSquare] = useState<Square>(online?.mode.role === 'guest' ? 'e7' : 'e2')
   const [flipped, setFlipped] = useState(online?.mode.role === 'guest')
   const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
+  const [resultDismissed, setResultDismissed] = useState(false)
   const boardRef = useRef<HTMLDivElement>(null)
   const historyRef = useRef<HTMLDivElement>(null)
   const dialogTrigger = useRef<HTMLElement | null>(null)
   const mobileShareRef = useRef<HTMLButtonElement>(null)
   const desktopShareRef = useRef<HTMLButtonElement>(null)
+  const feedbackRef = useRef<HTMLDivElement>(null)
+  const statusRef = useRef<HTMLDivElement>(null)
 
   const game = useMemo(() => replay(moves), [moves])
   const history = game.history({ verbose: true })
@@ -203,13 +231,16 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
   const opponent = turn === 'w' ? 'b' : 'w'
   const statusColor = game.isCheckmate() ? opponent : turn
-  const status = online ? gameStatus(game, moves.length > 0) : { title: 'Juega con un amigo', detail: 'Crea una partida y comparte la invitación.' }
+  const status: GameStatus = online ? gameStatus(game, moves.length > 0, playerColor) : { title: 'Juega con un amigo', detail: 'Crea una partida y comparte la invitación.', tone: 'normal' }
+  const moveDescription = lastMove ? describeMove(lastMove, playerColor) : null
+  const showFeedback = Boolean(online && (connected || lastMove))
   const files = flipped ? 'hgfedcba' : 'abcdefgh'
   const topColor = flipped ? 'w' : 'b'
   const bottomColor = flipped ? 'b' : 'w'
   const showShare = !online || online.mode.role === 'host'
   const roomReady = Boolean(online?.state.room)
   const dialogOpen = dialog !== null && (dialog.type !== 'share' || roomReady)
+  const resultOpen = Boolean(online && over && !resultDismissed && !dialogOpen)
 
   useEffect(() => {
     const panel = historyRef.current
@@ -336,14 +367,22 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
             </div>
 
             <Player color={bottomColor} active={connected && !over && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
+            {showFeedback && (
+              <div ref={feedbackRef} tabIndex={-1} className={`chess-board-feedback chess-feedback--${status.tone}`} role="status" aria-atomic="true">
+                <strong>{status.title}</strong>
+                {(status.tone !== 'normal' || !moveDescription) && <p>{status.detail}</p>}
+                {moveDescription && <p className="chess-last-move">{moveDescription}</p>}
+              </div>
+            )}
           </section>
 
-          <aside className={online ? 'chess-panel chess-panel--online' : 'chess-panel chess-panel--lobby'} aria-label="Estado y controles de la partida">
-            <div className="chess-status" role="status">
+          <aside className={online ? `chess-panel chess-panel--online${showFeedback ? ' chess-panel--has-feedback' : ''}` : 'chess-panel chess-panel--lobby'} aria-label="Estado y controles de la partida">
+            <div ref={statusRef} tabIndex={-1} className={`chess-status chess-feedback--${status.tone}`} role="status" aria-atomic="true">
               <span className="chess-status-piece"><Piece color={statusColor} type="n" /></span>
               <div>
                 <h2>{status.title}</h2>
                 <p>{status.detail}</p>
+                {moveDescription && <p className="chess-last-move">{moveDescription}</p>}
               </div>
             </div>
 
@@ -431,6 +470,23 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
                 </div>
               </>
             ) : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={resultOpen} onOpenChange={(open) => { if (!open) setResultDismissed(true) }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="chess-dialog-overlay" />
+          <Dialog.Content className={`chess-dialog chess-result-dialog chess-feedback--${status.tone}`}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              const target = [feedbackRef.current, statusRef.current].find((element) => element && element.getClientRects().length > 0)
+              target?.focus({ preventScroll: true })
+            }}>
+            <span className="chess-result-symbol" aria-hidden="true">{status.tone === 'win' ? '♛' : status.tone === 'loss' ? '♚' : '='}</span>
+            <Dialog.Title>{status.title}</Dialog.Title>
+            <Dialog.Description>{status.detail}</Dialog.Description>
+            <Dialog.Close className="chess-control chess-control--primary">Ver tablero</Dialog.Close>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
