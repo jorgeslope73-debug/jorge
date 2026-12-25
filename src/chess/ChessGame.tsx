@@ -451,11 +451,13 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const savedMessage = saveFeedback?.key === lastMoveKey ? saveFeedback : null
   const showTrace = Boolean(lastMove && !motion && !selected && (lastMove.color !== playerColor || tracedMove === lastMoveKey))
   const replayDisabled = Boolean(motion || online?.state.pending)
-  const canPlay = connected && !over && !motion && !online.state.pending && playerColor === turn
+  const myTurn = connected && !over && !online.state.pending && playerColor === turn
+  const canPlay = myTurn && !motion
   const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
   const opponent = turn === 'w' ? 'b' : 'w'
   const statusColor = game.isCheckmate() ? opponent : turn
   const status: GameStatus = online ? gameStatus(game, moves.length > 0, playerColor) : { title: 'Juega con un amigo', detail: 'Crea una partida y comparte la invitación.', tone: 'normal' }
+  const statusClass = `chess-feedback--${status.tone}${myTurn && status.tone === 'normal' ? ' chess-feedback--my-turn' : ''}`
   const moveDescription = lastMove ? describeMove(lastMove, playerColor) : null
   const showFeedback = Boolean(online && (connected || lastMove))
   const files = flipped ? 'hgfedcba' : 'abcdefgh'
@@ -576,7 +578,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
           <section aria-label="Partida de ajedrez" className="chess-play">
             <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
-              <div className="chess-board-frame" data-motion={motion ? String(moves.length % 2) : undefined}
+              <div className={myTurn ? 'chess-board-frame chess-board-frame--my-turn' : 'chess-board-frame'} data-motion={motion ? String(moves.length % 2) : undefined}
                 data-flat-motion={motion && !motion.tilt ? true : undefined}
                 onAnimationEnd={(event) => {
                   if (motion && event.target === event.currentTarget && event.animationName.startsWith('chess-camera-')) finishMotion(motion.id)
@@ -632,7 +634,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
 
             <Player color={bottomColor} active={connected && !over && !online.state.pending && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
             {showFeedback && (
-              <div ref={feedbackRef} tabIndex={-1} className={`chess-board-feedback chess-feedback--${status.tone}`} role="status" aria-atomic="true">
+              <div ref={feedbackRef} tabIndex={-1} className={`chess-board-feedback ${statusClass}`} role="status" aria-atomic="true">
                 <div className="chess-feedback-heading">
                   <strong>{status.title}</strong>
                   {lastMove && <button type="button" className="chess-control chess-replay" onClick={showLastMove} disabled={replayDisabled}><Play size={14} aria-hidden="true" /> Ver última jugada</button>}
@@ -645,7 +647,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
           </section>
 
           <aside className={online ? `chess-panel chess-panel--online${showFeedback ? ' chess-panel--has-feedback' : ''}` : 'chess-panel chess-panel--lobby'} aria-label="Estado y controles de la partida">
-            <div ref={statusRef} tabIndex={-1} className={`chess-status chess-feedback--${status.tone}`} role="status" aria-atomic="true">
+            <div ref={statusRef} tabIndex={-1} className={`chess-status ${statusClass}`} role="status" aria-atomic="true">
               <span className="chess-status-piece"><Piece color={statusColor} type="n" /></span>
               <div>
                 <h2>{status.title}</h2>

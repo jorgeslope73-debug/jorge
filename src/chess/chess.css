@@ -90,9 +90,9 @@ button { font: inherit; }
 }
 
 .chess-player-turn--self {
-  background: #236743;
-  color: #e2ffea;
-  box-shadow: inset 0 0 0 1px #5dbd85, 0 0 9px #5dbd8530;
+  background: #48e184;
+  color: #102c1b;
+  box-shadow: inset 0 0 0 1px #9affe0, 0 0 10px #48e18450;
 }
 
 .chess-captures {
@@ -133,6 +133,14 @@ button { font: inherit; }
   transform-origin: top center;
   pointer-events: none;
 }
+
+.chess-board-frame--my-turn {
+  border-color: #48e184;
+  background: linear-gradient(140deg, #276343, #193e2c);
+  box-shadow: inset 0 0 0 2px #48e184, 0 0 0 1px #48e184,
+    0 3px 0 #20583b, 0 6px 0 #123424, 0 0 14px #48e18445, 0 13px 22px #0e0a1666;
+}
+.chess-board-frame--my-turn::after { background: linear-gradient(#276343, #123424); }
 
 .chess-board-frame[data-motion] { will-change: transform; }
 .chess-board-frame[data-motion='0'] { animation: chess-camera-0 var(--move-duration) cubic-bezier(.27,.66,.28,1) both; }
@@ -641,3 +649,20 @@ button { font: inherit; }
 .chess-saved-game { display: grid; gap: 7px; padding: 11px; border: 1px solid var(--chess-border); border-radius: 9px; }
 .chess-saved-game strong { font-size: .94rem; }
 .chess-saved-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+
+/* A confirmed turn is green only for the local player. Check and result
+   announcements keep their own warning/result palette. */
+.chess-board-feedback.chess-feedback--my-turn,
+.chess-status.chess-feedback--my-turn {
+  --feedback-accent: #48e184;
+  background: #183c2b;
+  border-color: #48e184;
+}
+.chess-feedback--my-turn .chess-feedback-heading strong,
+.chess-feedback--my-turn h2 {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #48e184;
+  color: #102c1b;
+}
