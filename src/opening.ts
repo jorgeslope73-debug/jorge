@@ -42,22 +42,27 @@ export function opening(start: () => void) {
   const ink = mask.getContext('2d')
   if (!ctx || !ink) return start()
   // Rasterise once. Both the particles and the final title use these exact pixels.
-  const font = 'bold 400px Georgia, "Times New Roman", serif'
-  ink.font = font
-  const metrics = ink.measureText('CHESS')
-  const pad = 48
-  const width = Math.ceil(metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight)
-  const height = Math.ceil(metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent)
-  mask.width = width + pad * 2
-  mask.height = height + pad * 2
-  ink.font = font
-  const gold = ink.createLinearGradient(0, pad, 0, pad + height)
+  // Fixed outlines keep the entire crest and baseline inside the mask on iOS,
+  // independently of font fallback, text autosizing and browser text metrics.
+  const c = 'M88 8 L90 36 H85 C79 15 69 7 53 7 C32 7 24 26 24 50 C24 76 33 93 54 93 C71 93 82 83 88 64 H93 L89 91 Q72 101 51 101 C20 101 1 82 1 51 C1 21 22 -1 52 -1 Q72 -1 88 8Z'
+  const h = 'M0 1 H44 V6 L32 9 V44 H73 V9 L61 6 V1 H105 V6 L93 9 V91 L105 94 V99 H61 V94 L73 91 V52 H32 V91 L44 94 V99 H0 V94 L12 91 V9 L0 6Z'
+  const e = 'M0 1 H81 L83 27 H78 L70 10 L32 8 V45 H57 L62 32 H67 V66 H62 L57 53 H32 V92 L71 90 L82 70 H87 L83 99 H0 V94 L12 91 V9 L0 6Z'
+  const s = 'M69 6 L70 30 H65 C61 15 53 6 38 6 C26 6 19 12 19 21 C19 43 75 37 75 70 C75 89 60 101 36 101 Q16 101 3 94 L1 67 H6 C12 86 21 94 37 94 C51 94 58 87 58 78 C58 55 3 62 3 28 C3 10 18 -1 39 -1 Q56 -1 69 6Z'
+  const letters = [[0, c], [103, h], [218, e], [316, s], [403, s]] as const
+  const width = 478 * 3
+  mask.width = width + 120
+  mask.height = 420
+  ink.setTransform(3, 0, 0, 3, 60, 60)
+  const gold = ink.createLinearGradient(0, 0, 0, 100)
   gold.addColorStop(0, '#fffbea')
   gold.addColorStop(.5, '#ffd89a')
   gold.addColorStop(.72, '#c78a48')
   gold.addColorStop(1, '#ffe2af')
   ink.fillStyle = gold
-  ink.fillText('CHESS', pad + metrics.actualBoundingBoxLeft, pad + metrics.actualBoundingBoxAscent)
+  for (const [offset, outline] of letters) {
+    ink.setTransform(3, 0, 0, 3, 60 + offset * 3, 60)
+    ink.fill(new Path2D(outline))
+  }
   const pixels = ink.getImageData(0, 0, mask.width, mask.height).data
   const unit = 800 / width
   const step = Math.max(1, Math.round(3 / unit))
