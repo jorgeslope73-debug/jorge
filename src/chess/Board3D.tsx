@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
 import {
-  ACESFilmicToneMapping, AmbientLight, BoxGeometry, CanvasTexture, CircleGeometry,
+  ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CanvasTexture, CircleGeometry,
   Color as ThreeColor, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PlaneGeometry, Raycaster,
   RingGeometry, Scene, Shape, ShapeGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
@@ -35,8 +35,8 @@ type Board3DProps = {
   onFinished: (id: string) => void
 }
 
-const light = new ThreeColor('#dcd0e7')
-const dark = new ThreeColor('#8876a1')
+const light = new ThreeColor('#d2c9dd')
+const dark = new ThreeColor('#80738f')
 const gold = new ThreeColor('#f3cb76')
 const normalFrame = new ThreeColor('#493952')
 const duration = 960
@@ -80,6 +80,15 @@ function coordinateTexture(flipped: boolean) {
   return texture
 }
 
+// A narrow inverted-hull contour keeps the silhouettes visible on both tile colours.
+function outlineMaterial(color: string) {
+  const material = new MeshBasicMaterial({ color, side: BackSide, toneMapped: false })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = vec3(position) + normal * 0.016;')
+  }
+  return material
+}
+
 class ChessScene {
   private renderer: WebGLRenderer
   private surface: HTMLDivElement
@@ -90,9 +99,10 @@ class ChessScene {
   private raycaster = new Raycaster()
   private modelGeometry = makePieceGeometries()
   private pieceMaterial = {
-    w: new MeshStandardMaterial({ color: '#e5cfa8', roughness: .29, metalness: .06 }),
-    b: new MeshStandardMaterial({ color: '#302b37', roughness: .30, metalness: .12 }),
+    w: new MeshStandardMaterial({ color: '#d1b991', roughness: .48, metalness: .02 }),
+    b: new MeshStandardMaterial({ color: '#555b69', roughness: .40, metalness: .04 }),
   }
+  private outlineMaterial = { w: outlineMaterial('#69533f'), b: outlineMaterial('#252734') }
   private ghostMaterial = {
     w: new MeshStandardMaterial({ color: '#f3e5cd', transparent: true, opacity: .33, depthWrite: false, roughness: .5 }),
     b: new MeshStandardMaterial({ color: '#332944', transparent: true, opacity: .35, depthWrite: false, roughness: .5 }),
@@ -137,7 +147,7 @@ class ChessScene {
     this.surface = surface
     this.finish = finish
     this.fail = fail
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setClearColor(0x000000, 0)
     renderer.outputColorSpace = SRGBColorSpace
     renderer.toneMapping = ACESFilmicToneMapping
@@ -149,12 +159,13 @@ class ChessScene {
     renderer.domElement.addEventListener('webglcontextlost', this.contextLost)
     surface.appendChild(renderer.domElement)
 
-    const hemi = new HemisphereLight('#fff2df', '#82779f', 1.1)
-    this.scene.add(hemi, new AmbientLight('#ffffff', .12))
-    const key = new DirectionalLight('#fff0d6', 2.3)
+    const hemi = new HemisphereLight('#fbf8ff', '#9c98ad', 1.32)
+    this.scene.add(hemi, new AmbientLight('#ffffff', .20))
+    const key = new DirectionalLight('#fff1dd', 2.05)
     key.position.set(-5, 10, 5)
     key.castShadow = true
     key.shadow.mapSize.set(1024, 1024)
+    key.shadow.intensity = .58
     key.shadow.camera.left = -6
     key.shadow.camera.right = 6
     key.shadow.camera.top = 6
@@ -164,9 +175,11 @@ class ChessScene {
     key.shadow.normalBias = .018
     key.shadow.bias = -.00012
     this.scene.add(key)
-    const fill = new DirectionalLight('#cad8ff', .72)
+    const fill = new DirectionalLight('#dce6ff', 1.05)
     fill.position.set(6, 6, -7)
-    this.scene.add(fill)
+    const front = new DirectionalLight('#ffffff', .72)
+    front.position.set(0, 5, 9)
+    this.scene.add(fill, front)
 
     const base = new Mesh(this.frameGeometry, this.frameMaterial)
     base.position.y = -.20
@@ -226,6 +239,11 @@ class ChessScene {
     mesh.castShadow = !ghost
     mesh.receiveShadow = !ghost
     if (piece.type === 'n' && piece.color === 'b') mesh.rotation.y = Math.PI
+    if (!ghost) {
+      const outline = new Mesh(this.modelGeometry[piece.type], this.outlineMaterial[piece.color])
+      outline.name = 'piece-outline'
+      mesh.add(outline)
+    }
     return mesh
   }
 
@@ -343,7 +361,11 @@ class ChessScene {
       for (const { mesh, start, end, promotion } of this.moving) {
         mesh.position.copy(start).lerp(end, eased)
         mesh.position.y = Math.sin(Math.PI * travel) * .33
-        if (promotion && travel > .93) mesh.geometry = this.modelGeometry[promotion]
+        if (promotion && travel > .93 && mesh.geometry !== this.modelGeometry[promotion]) {
+          mesh.geometry = this.modelGeometry[promotion]
+          const outline = mesh.getObjectByName('piece-outline')
+          if (outline instanceof Mesh) outline.geometry = mesh.geometry
+        }
       }
       if (this.captured) {
         const scale = 1 - Math.min(1, Math.max(0, (travel - .65) / .35))
@@ -351,14 +373,14 @@ class ChessScene {
         this.captured.visible = scale > .005
       }
       // Slightly angled overhead at rest; lower the camera temporarily on a move.
-      const angle = (37 + 13 * tilt) * Math.PI / 180
+      const angle = (41 + 12 * tilt) * Math.PI / 180
       this.camera.position.set(0, Math.cos(angle) * 13, Math.sin(angle) * 13)
       this.camera.lookAt(0, .13, 0)
       const ratio = this.width / this.height
       const halfWidth = Math.max(4.44, 3.88 * ratio)
       this.camera.left = -halfWidth
       this.camera.right = halfWidth
-      this.camera.top = halfWidth / ratio
+      this.camera.top = Math.max(3.55, halfWidth / ratio * .92)
       this.camera.bottom = -this.camera.top
       this.camera.updateProjectionMatrix()
       this.renderer.render(this.scene, this.camera)
@@ -396,7 +418,7 @@ class ChessScene {
       this.arrowGeometry, this.arrowHeadGeometry,
     ]) geometry.dispose()
     for (const material of [
-      ...Object.values(this.pieceMaterial), ...Object.values(this.ghostMaterial),
+      ...Object.values(this.pieceMaterial), ...Object.values(this.ghostMaterial), ...Object.values(this.outlineMaterial),
       this.frameMaterial, this.rimMaterial, this.labelsMaterial, this.markerMaterial,
       this.focusMaterial, this.arrowMaterial,
     ]) material.dispose()
