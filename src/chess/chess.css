@@ -461,9 +461,6 @@ button { font: inherit; }
   border-top: 1px solid var(--chess-border);
 }
 
-.chess-secondary-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.chess-motion-toggle[aria-pressed='true'] { border-color: #9679bc; background: #463458; color: #f0ddff; }
-
 .chess-control {
   display: flex;
   min-height: 42px;

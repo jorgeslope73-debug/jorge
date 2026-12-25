@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
-import { ArrowDownUp, Box, ChevronRight, ExternalLink, FolderOpen, Link2, MessageCircle, Play, RotateCcw, Save, Users } from 'lucide-react'
+import { ChevronRight, ExternalLink, FolderOpen, Link2, MessageCircle, Play, RotateCcw, Save, Users } from 'lucide-react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { QRCodeCanvas } from 'qrcode.react'
 import type { OnlineMatch } from './onlineMatch'
@@ -418,10 +418,9 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const playerColor = online ? playerColorFor(online.mode, online.state) : 'w'
   const [selected, setSelected] = useState<Square | null>(null)
   const [focusedSquare, setFocusedSquare] = useState<Square>(playerColor === 'b' ? 'e7' : 'e2')
-  const [flippedManually, setFlippedManually] = useState(false)
-  const flipped = (playerColor === 'b') !== flippedManually
+  const flipped = playerColor === 'b'
   const [saveFeedback, setSaveFeedback] = useState<{ key: string; ok: boolean; text: string } | null>(null)
-  const [motionEnabled, setMotionEnabled] = useState(savedMotionPreference)
+  const [motionEnabled] = useState(savedMotionPreference)
   const [tracedMove, setTracedMove] = useState<string | null>(null)
   const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
   const [dismissedResult, setDismissedResult] = useState<{ round: number; rivalReady: boolean } | null>(null)
@@ -480,12 +479,6 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
     const panel = historyRef.current
     if (panel) panel.scrollTop = panel.scrollHeight
   }, [moves])
-
-  function toggleMotion() {
-    const enabled = !motionEnabled
-    setMotionEnabled(enabled)
-    try { localStorage.setItem('jorge:ajedrez:animacion-3d', enabled ? 'on' : 'off') } catch { /* Optional preference. */ }
-  }
 
   function showLastMove() {
     if (!lastMove || replayDisabled) return
@@ -695,11 +688,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                     <button type="button" className="chess-control chess-save-button" disabled={!saveable} onClick={() => saveSnapshot()}><Save size={17} aria-hidden="true" /> Guardar partida</button>
                   )}
                   {savedMessage && <p className={`chess-save-feedback${savedMessage.ok ? '' : ' chess-save-error'}`} role={savedMessage.ok ? 'status' : 'alert'}>{savedMessage.text}</p>}
-                  <div className="chess-secondary-controls">
-                    <button type="button" className="chess-control" onClick={() => setFlippedManually((current) => !current)}><ArrowDownUp size={16} aria-hidden="true" /> Girar</button>
-                    <button type="button" className="chess-control chess-motion-toggle" aria-pressed={motionEnabled} aria-label="Animación 3D" title="Activar o desactivar la animación 3D" onClick={toggleMotion}><Box size={16} aria-hidden="true" /> 3D</button>
-                    <button type="button" className="chess-control" onClick={(event) => showDialog('leave', event.currentTarget)}>Salir</button>
-                  </div>
+                  <button type="button" className="chess-control" onClick={(event) => showDialog('leave', event.currentTarget)}>Salir</button>
                   <a className="chess-lobby-link" href={window.location.pathname} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" /> Otra partida en otra pestaña</a>
                 </>
               ) : (
