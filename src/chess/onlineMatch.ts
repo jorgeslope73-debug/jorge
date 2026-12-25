@@ -6,6 +6,8 @@ import type { DataConnection } from 'peerjs'
 export type MatchMode = { role: 'host' } | { role: 'guest'; room: string }
 export type MatchStatus = 'connecting' | 'waiting' | 'ready' | 'disconnected' | 'error'
 export type ChatMessage = { id: number; color: 'w' | 'b'; text: string }
+type RematchVotes = Record<'w' | 'b', boolean>
+const noRematch = (): RematchVotes => ({ w: false, b: false })
 export type MatchState = {
   status: MatchStatus
   room: string | null
@@ -13,6 +15,9 @@ export type MatchState = {
   chat: ChatMessage[]
   pending: boolean
   message: string
+  round: number
+  rematch: RematchVotes
+  rematchSupported: boolean
 }
 
 const channelLabel = 'jorge-ajedrez-v1'
@@ -23,7 +28,7 @@ const chatLimit = 80
 const chatLength = 240
 
 export function initialMatchState(): MatchState {
-  return { status: 'connecting', room: null, moves: [], chat: [], pending: false, message: '' }
+  return { status: 'connecting', room: null, moves: [], chat: [], pending: false, message: '', round: 1, rematch: noRematch(), rematchSupported: false }
 }
 
 function guestToken(room: string) {
@@ -56,7 +61,7 @@ function isChatMessage(data: unknown): data is ChatMessage {
 
 export class OnlineMatch {
   private readonly peer: Peer | null = null
-  private readonly game = new Chess()
+  private game = new Chess()
   private readonly connections = new Set<DataConnection>()
   private readonly update: (state: MatchState) => void
   private readonly mode: MatchMode
@@ -118,7 +123,7 @@ export class OnlineMatch {
 
   private fail(message: string) {
     window.clearTimeout(this.timer)
-    this.set({ status: 'error', pending: false, message })
+    this.set({ status: 'error', pending: false, message, rematch: noRematch(), rematchSupported: false })
     const connection = this.active
     this.active = null
     connection?.close()
@@ -135,7 +140,7 @@ export class OnlineMatch {
       this.connections.delete(connection)
       if (this.active !== connection) return
       this.active = null
-      this.set({ status: 'disconnected', message: '' })
+      this.set({ status: 'disconnected', message: '', rematch: noRematch(), rematchSupported: false })
     }
     connection.on('close', onClose)
     connection.on('error', () => { onClose(); connection.close() })
@@ -151,16 +156,20 @@ export class OnlineMatch {
         const previous = this.active
         this.active = connection
         if (previous !== connection) previous?.close()
-        this.set({ status: 'ready', message: '' })
+        const rematchSupported = data.supportsRematch === true
+        this.set({ status: 'ready', message: '', rematchSupported, rematch: previous === connection && rematchSupported ? this.state.rematch : noRematch() })
         this.sendState()
         for (let index = 0; index < this.state.chat.length; index += 12) {
           void connection.send({ type: 'chat-messages', messages: this.state.chat.slice(index, index + 12) })
         }
       } else if (this.active === connection && data.type === 'chat' && typeof data.text === 'string') {
         this.appendChat('b', data.text)
+      } else if (this.active === connection && data.type === 'rematch') {
+        this.acceptRematch('b', data.round)
       } else if (this.active === connection && data.type === 'move') {
         const move = moveFrom(data)
-        const played = move && data.revision === this.state.moves.length && this.game.turn() === 'b' && this.apply(move)
+        const sameRound = data.round === this.state.round || (data.round === undefined && this.state.round === 1)
+        const played = move && sameRound && data.revision === this.state.moves.length && this.game.turn() === 'b' && this.apply(move)
         this.sendState(!played)
       }
     })
@@ -171,7 +180,7 @@ export class OnlineMatch {
     const connection = peer.connect(room, { label: channelLabel, reliable: true, serialization: 'json' })
     this.active = connection
     connection.on('open', () => {
-      if (!this.closed && this.active === connection) void connection.send({ type: 'join', token })
+      if (!this.closed && this.active === connection) void connection.send({ type: 'join', token, supportsRematch: true })
     })
     connection.on('data', (data: unknown) => {
       if (this.closed || this.active !== connection || !record(data)) return
@@ -184,21 +193,30 @@ export class OnlineMatch {
         this.set({ chat: [...this.state.chat, ...data.messages.filter(({ id }) => id > lastId)].slice(-chatLimit) })
         return
       }
-      if (data.type !== 'state' || !Array.isArray(data.moves) || data.moves.length > 20000 || data.moves.length < this.state.moves.length) return
+      if (data.type !== 'state' || !Array.isArray(data.moves) || data.moves.length > 20000) return
+      const round = data.round === undefined ? 1 : data.round
+      if (typeof round !== 'number' || !Number.isSafeInteger(round) || round < this.state.round ||
+        (round === this.state.round && data.moves.length < this.state.moves.length)) return
       if (!data.moves.every((move): move is string => typeof move === 'string' && move.length <= 12)) return
+      const position = new Chess()
       try {
-        const position = new Chess()
         for (const move of data.moves) position.move(move)
       } catch { return }
-      const pending = this.state.pending && data.moves.length === this.state.moves.length && data.invalid !== true
+      this.game = position
+      const pending = this.state.pending && round === this.state.round && data.moves.length === this.state.moves.length && data.invalid !== true
       if (!pending) window.clearTimeout(this.timer)
-      this.set({ status: 'ready', moves: data.moves, pending, message: data.invalid === true ? 'La jugada no se pudo aplicar. Prueba otra vez.' : '' })
+      const rematch = data.rematch
+      const rematchSupported = data.rematchSupported === true && record(rematch) && typeof rematch.w === 'boolean' && typeof rematch.b === 'boolean'
+      const votes = rematchSupported && record(rematch) && position.isGameOver()
+        ? { w: rematch.w === true, b: rematch.b === true }
+        : noRematch()
+      this.set({ status: 'ready', round, moves: data.moves, pending, rematchSupported, rematch: votes, message: data.invalid === true ? 'La jugada no se pudo aplicar. Prueba otra vez.' : '' })
     })
     const disconnected = () => {
       if (this.closed || this.active !== connection) return
       this.active = null
       window.clearTimeout(this.timer)
-      this.set({ status: 'disconnected', pending: false, message: '' })
+      this.set({ status: 'disconnected', pending: false, message: '', rematch: noRematch(), rematchSupported: false })
     }
     connection.on('close', disconnected)
     connection.on('error', () => { disconnected(); connection.close() })
@@ -214,7 +232,33 @@ export class OnlineMatch {
   }
 
   private sendState(invalid = false) {
-    if (this.active?.open) void this.active.send({ type: 'state', moves: this.state.moves, invalid })
+    if (this.active?.open) void this.active.send({
+      type: 'state', round: this.state.round, moves: this.state.moves, invalid,
+      rematch: this.state.rematch, rematchSupported: this.state.rematchSupported,
+    })
+  }
+
+  private acceptRematch(color: 'w' | 'b', round: unknown) {
+    if (this.state.status !== 'ready' || !this.active?.open || !this.state.rematchSupported ||
+      round !== this.state.round || !this.game.isGameOver()) return false
+    const rematch = { ...this.state.rematch, [color]: true }
+    if (rematch.w && rematch.b) {
+      this.game.reset()
+      this.set({ round: this.state.round + 1, moves: [], rematch: noRematch(), pending: false, message: '' })
+    } else {
+      this.set({ rematch })
+    }
+    this.sendState()
+    return true
+  }
+
+  requestRematch() {
+    if (this.state.status !== 'ready' || !this.active?.open || !this.state.rematchSupported || !this.game.isGameOver()) return false
+    if (this.mode.role === 'host') return this.acceptRematch('w', this.state.round)
+    if (this.state.rematch.b) return true
+    this.set({ rematch: { ...this.state.rematch, b: true } })
+    void this.active.send({ type: 'rematch', round: this.state.round })
+    return true
   }
 
   private appendChat(color: ChatMessage['color'], text: string) {
@@ -234,7 +278,7 @@ export class OnlineMatch {
   }
 
   play(move: Move) {
-    if (this.state.status !== 'ready' || this.state.pending || !this.active?.open) return
+    if (this.state.status !== 'ready' || this.state.pending || !this.active?.open || this.game.isGameOver()) return
     const { from, to, promotion } = move
     const moveData = { from, to, promotion }
     if (this.mode.role === 'host') {
@@ -242,7 +286,7 @@ export class OnlineMatch {
     } else {
       this.set({ pending: true, message: '' })
       this.timer = window.setTimeout(() => this.fail('No se confirmó la jugada. Vuelve a conectarte a la partida.'), timeoutMs)
-      void this.active.send({ type: 'move', revision: this.state.moves.length, ...moveData })
+      void this.active.send({ type: 'move', round: this.state.round, revision: this.state.moves.length, ...moveData })
     }
   }
 

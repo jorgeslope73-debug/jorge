@@ -25,11 +25,12 @@ type OnlineBoard = {
   state: MatchState
   play: (move: Move) => void
   sendChat: (text: string) => boolean
+  requestRematch: () => boolean
   retry: () => void
   leave: () => void
 }
 
-const connecting: MatchState = { status: 'connecting', room: null, moves: [], chat: [], pending: false, message: '' }
+const connecting: MatchState = { status: 'connecting', room: null, moves: [], chat: [], pending: false, message: '', round: 1, rematch: { w: false, b: false }, rematchSupported: false }
 
 function replay(moves: string[]) {
   const game = new Chess()
@@ -175,6 +176,7 @@ function NetworkGame({ mode, leave, shareOnCreate }: { mode: MatchMode; leave: (
     mode, state, leave,
     play: (move) => session.current?.play(move),
     sendChat: (text) => session.current?.sendChat(text) ?? false,
+    requestRematch: () => session.current?.requestRematch() ?? false,
     retry: () => { setState(connecting); setAttempt((current) => current + 1) },
   }} />
 }
@@ -208,7 +210,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const [focusedSquare, setFocusedSquare] = useState<Square>(online?.mode.role === 'guest' ? 'e7' : 'e2')
   const [flipped, setFlipped] = useState(online?.mode.role === 'guest')
   const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
-  const [resultDismissed, setResultDismissed] = useState(false)
+  const [dismissedResult, setDismissedResult] = useState<{ round: number; rivalReady: boolean } | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const historyRef = useRef<HTMLDivElement>(null)
   const dialogTrigger = useRef<HTMLElement | null>(null)
@@ -240,7 +242,16 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const showShare = !online || online.mode.role === 'host'
   const roomReady = Boolean(online?.state.room)
   const dialogOpen = dialog !== null && (dialog.type !== 'share' || roomReady)
-  const resultOpen = Boolean(online && over && !resultDismissed && !dialogOpen)
+  const round = online?.state.round ?? 1
+  const myReady = Boolean(online?.state.rematch[playerColor])
+  const rivalReady = Boolean(online?.state.rematch[playerColor === 'w' ? 'b' : 'w'])
+  const resultOpen = Boolean(online && over && !dialogOpen &&
+    (dismissedResult?.round !== round || (rivalReady && !dismissedResult.rivalReady)))
+  const rematchPrompt = !connected ? 'Tu rival no está conectado.' :
+    !online?.state.rematchSupported ? 'Para repetir, ambos necesitáis la última versión del juego.' :
+    myReady ? 'Esperando a que tu rival acepte…' :
+    rivalReady ? 'Tu rival quiere repetir. ¿Aceptas la revancha?' :
+    '¿Quieres repetir la partida o cerrarla?'
 
   useEffect(() => {
     const panel = historyRef.current
@@ -372,6 +383,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
                 <strong>{status.title}</strong>
                 {(status.tone !== 'normal' || !moveDescription) && <p>{status.detail}</p>}
                 {moveDescription && <p className="chess-last-move">{moveDescription}</p>}
+                {over && !resultOpen && <button type="button" className="chess-control chess-result-options" onClick={() => setDismissedResult(null)}>Repetir o cerrar partida</button>}
               </div>
             )}
           </section>
@@ -383,6 +395,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
                 <h2>{status.title}</h2>
                 <p>{status.detail}</p>
                 {moveDescription && <p className="chess-last-move">{moveDescription}</p>}
+                {over && !resultOpen && <button type="button" className="chess-control chess-result-options" onClick={() => setDismissedResult(null)}>Repetir o cerrar partida</button>}
               </div>
             </div>
 
@@ -474,7 +487,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
         </Dialog.Portal>
       </Dialog.Root>
 
-      <Dialog.Root open={resultOpen} onOpenChange={(open) => { if (!open) setResultDismissed(true) }}>
+      <Dialog.Root open={resultOpen} onOpenChange={(open) => { if (!open) setDismissedResult({ round, rivalReady }) }}>
         <Dialog.Portal>
           <Dialog.Overlay className="chess-dialog-overlay" />
           <Dialog.Content className={`chess-dialog chess-result-dialog chess-feedback--${status.tone}`}
@@ -486,7 +499,16 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
             <span className="chess-result-symbol" aria-hidden="true">{status.tone === 'win' ? '♛' : status.tone === 'loss' ? '♚' : '='}</span>
             <Dialog.Title>{status.title}</Dialog.Title>
             <Dialog.Description>{status.detail}</Dialog.Description>
-            <Dialog.Close className="chess-control chess-control--primary">Ver tablero</Dialog.Close>
+            <p className="chess-rematch-prompt" role="status" aria-atomic="true">{rematchPrompt}</p>
+            <div className="chess-result-actions">
+              <button type="button" className="chess-control chess-control--primary"
+                disabled={!connected || !online?.state.rematchSupported || myReady}
+                onClick={() => online?.requestRematch()}>
+                {myReady ? 'Esperando…' : rivalReady ? 'Aceptar y repetir' : 'Repetir partida'}
+              </button>
+              <button type="button" className="chess-control" onClick={online?.leave}>Cerrar partida</button>
+            </div>
+            <Dialog.Close className="chess-control chess-result-view">Ver tablero</Dialog.Close>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

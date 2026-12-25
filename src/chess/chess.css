@@ -340,6 +340,10 @@ button { font: inherit; }
 .chess-result-dialog h2 { font-size: 1.65rem; line-height: 1.15; color: var(--feedback-accent, var(--chess-ink)); }
 .chess-result-dialog .chess-result-symbol { color: var(--feedback-accent, var(--chess-ink)); font-size: 2.8rem; line-height: 1; }
 .chess-result-dialog .chess-control { width: 100%; }
+.chess-result-actions { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.chess-result-dialog .chess-rematch-prompt { color: var(--chess-ink); font-weight: 580; }
+.chess-result-dialog .chess-result-view { min-height: 36px; border-color: transparent; background: transparent; color: var(--chess-muted); }
+.chess-result-options { margin-top: 6px; }
 .chess-invitation { width: 100%; padding: 9px; border: 1px solid var(--chess-border); border-radius: 6px; background: #18151f; color: var(--chess-ink); font: inherit; font-size: 0.82rem; }
 .chess-invitation:focus-visible, .chess-chat-form input:focus-visible { outline: 2px solid var(--chess-accent); outline-offset: 2px; }
 .chess-whatsapp { background: #1b5640; border-color: #367f60; text-decoration: none; }
