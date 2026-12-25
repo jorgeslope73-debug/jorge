@@ -1,0 +1,37 @@
+import type { Color } from 'chess.js'
+import type { SavedGame } from './savedGames'
+
+export type MatchMode = { role: 'host'; saved?: SavedGame } | { role: 'guest'; room: string; hostColor?: Color }
+export type MatchStatus = 'connecting' | 'waiting' | 'ready' | 'disconnected' | 'error'
+export type ChatMessage = { id: number; color: Color; text: string }
+type RematchVotes = Record<Color, boolean>
+export const noRematch = (): RematchVotes => ({ w: false, b: false })
+export type MatchState = {
+  status: MatchStatus
+  room: string | null
+  hostColor: Color
+  moves: string[]
+  chat: ChatMessage[]
+  pending: boolean
+  message: string
+  round: number
+  rematch: RematchVotes
+  rematchSupported: boolean
+}
+
+export function oppositeColor(color: Color): Color {
+  return color === 'w' ? 'b' : 'w'
+}
+
+export function playerColorFor(mode: MatchMode, state: MatchState): Color {
+  return mode.role === 'host' ? state.hostColor : oppositeColor(state.hostColor)
+}
+
+export function initialMatchState(mode?: MatchMode): MatchState {
+  const hostColor = mode?.role === 'host' ? mode.saved?.color ?? 'w' : mode?.hostColor ?? 'w'
+  return {
+    status: 'connecting', room: null, hostColor,
+    moves: mode?.role === 'host' && mode.saved ? [...mode.saved.moves] : [],
+    chat: [], pending: false, message: '', round: 1, rematch: noRematch(), rematchSupported: false,
+  }
+}

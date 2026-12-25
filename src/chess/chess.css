@@ -35,7 +35,7 @@ button { font: inherit; }
 }
 
 .chess-heading p { color: var(--chess-muted); font-size: 0.94rem; }
-.chess-heading .chess-mobile-share { display: none; }
+.chess-heading .chess-mobile-share, .chess-heading .chess-mobile-saved { display: none; }
 
 .chess-layout {
   display: grid;
@@ -568,6 +568,7 @@ button { font: inherit; }
   }
   .chess-heading p { display: none; }
   .chess-heading .chess-mobile-share { display: flex; width: 100%; }
+  .chess-heading .chess-mobile-saved { display: flex; width: 100%; margin-top: 6px; }
   .chess-controls .chess-desktop-share { display: none; }
   .chess-player-you { display: inline; }
   .chess-player-name:not(.chess-player-name--self) {
@@ -605,3 +606,11 @@ button { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .chess-board-frame[data-motion] { --move-duration: 1ms; }
 }
+
+.chess-save-button { border-color: #9679bc; }
+.chess-save-feedback { color: #b7e6bf; font-size: .79rem; text-align: center; }
+.chess-save-error, .chess-dialog .chess-save-error { color: #ffb6b6; }
+.chess-saved-list { display: grid; gap: 10px; }
+.chess-saved-game { display: grid; gap: 7px; padding: 11px; border: 1px solid var(--chess-border); border-radius: 9px; }
+.chess-saved-game strong { font-size: .94rem; }
+.chess-saved-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
