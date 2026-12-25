@@ -1,3 +1,8 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #18151f; font: 1rem / 1.5 system-ui, sans-serif; }
+h1, h2, p { margin: 0; }
+button { font: inherit; }
+
 .chess-page,
 .chess-dialog {
   --chess-ink: #f5f0ff;
@@ -15,54 +20,12 @@
   font-family: 'Inter', system-ui, sans-serif;
 }
 
-.chess-topbar {
-  border-bottom: 1px solid #342d41;
-  background: #15121c99;
-}
-
-.chess-topbar-inner,
 .chess-main {
   width: min(100% - 48px, 992px);
   margin-inline: auto;
+  padding: clamp(24px, 4vw, 46px) 0 42px;
 }
 
-.chess-topbar-inner {
-  display: flex;
-  min-height: 66px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.chess-brand,
-.chess-home {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.875rem;
-  font-weight: 650;
-}
-
-.chess-brand-icon {
-  display: grid;
-  width: 35px;
-  height: 35px;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--chess-accent);
-  color: #281c39;
-  font: 1.65rem / 1 'Segoe UI Symbol', 'DejaVu Sans', 'Apple Symbols', sans-serif;
-}
-
-.chess-brand-divider {
-  margin-inline: 8px;
-  color: #847694;
-}
-
-.chess-home { color: var(--chess-muted); }
-.chess-home:hover { color: var(--chess-ink); }
-
-.chess-main { padding: clamp(24px, 4vw, 46px) 0 42px; }
 .chess-heading { margin-bottom: clamp(20px, 3vw, 30px); }
 
 .chess-heading h1 {
@@ -282,24 +245,40 @@
 .chess-control--primary:hover:not(:disabled) { background: #e5d4ff; }
 .chess-controls .chess-control--primary { justify-content: flex-start; padding-inline: 13px; }
 .chess-control-arrow { margin-left: auto; }
-.chess-control:focus-visible, .chess-home:focus-visible, .chess-brand:focus-visible { outline: 2px solid #f5dcad; outline-offset: 3px; }
+.chess-control:focus-visible { outline: 2px solid #f5dcad; outline-offset: 3px; }
 
-.chess-dialog {
-  border-color: var(--chess-border);
-  border-radius: 15px;
-  background: var(--chess-panel);
+.chess-dialog-overlay {
+  position: fixed;
+  z-index: 3;
+  inset: 0;
+  background: #0e0a16b3;
 }
 
-.chess-dialog p { color: var(--chess-muted); }
+.chess-dialog {
+  position: fixed;
+  z-index: 4;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: min(calc(100% - 28px), 440px);
+  gap: 14px;
+  padding: 21px;
+  border: 1px solid var(--chess-border);
+  border-radius: 15px;
+  background: var(--chess-panel);
+  box-shadow: 0 16px 36px #0e0a1680;
+  transform: translate(-50%, -50%);
+}
+
+.chess-dialog h2 { font-size: 1.12rem; }
+.chess-dialog p { color: var(--chess-muted); font-size: 0.88rem; }
 .chess-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; }
 .chess-promotion-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .chess-promotion-options button { flex-direction: column; padding-inline: 2px; text-transform: capitalize; }
 .chess-promotion-options .chess-piece { font-size: clamp(1.6rem, 8vw, 2.7rem); }
 
 @media (min-width: 741px) and (max-height: 880px) {
-  .chess-topbar-inner, .chess-main { max-width: clamp(715px, calc(100svh + 60px), 992px); }
-  .chess-topbar-inner { min-height: 57px; }
-  .chess-main { padding-top: 24px; }
+  .chess-main { max-width: clamp(715px, calc(100svh + 117px), 992px); padding-top: 24px; }
   .chess-heading { margin-bottom: 21px; }
   .chess-heading h1 { font-size: 3.5rem; }
 }
@@ -311,10 +290,7 @@
 }
 
 @media (max-width: 480px) {
-  .chess-topbar-inner, .chess-main { width: calc(100% - 26px); }
-  .chess-topbar-inner { min-height: 55px; }
-  .chess-brand, .chess-home { gap: 6px; font-size: 0.78rem; }
-  .chess-brand-icon { width: 30px; height: 30px; font-size: 1.45rem; }
+  .chess-main { width: calc(100% - 26px); }
   .chess-rank { top: 3px; left: 3px; }
   .chess-file { right: 3px; bottom: 3px; }
 }

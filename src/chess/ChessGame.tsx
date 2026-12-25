@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
-import { ArrowDownUp, ArrowLeft, ChevronRight, RotateCcw, Undo2 } from 'lucide-react'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { ArrowDownUp, ChevronRight, RotateCcw, Undo2 } from 'lucide-react'
+import * as Dialog from '@radix-ui/react-dialog'
 import './chess.css'
 
 const storageKey = 'jorge:ajedrez:partida:v1'
@@ -102,17 +102,6 @@ export default function ChessGame() {
   const bottomColor = flipped ? 'b' : 'w'
 
   useEffect(() => {
-    const previousTitle = document.title
-    const previousLanguage = document.documentElement.lang
-    document.title = 'Ajedrez · Jorge'
-    document.documentElement.lang = 'es'
-    return () => {
-      document.title = previousTitle
-      document.documentElement.lang = previousLanguage
-    }
-  }, [])
-
-  useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(moves)) } catch { /* Storage is optional. */ }
     const panel = historyRef.current
     if (panel) panel.scrollTop = panel.scrollHeight
@@ -177,16 +166,6 @@ export default function ChessGame() {
 
   return (
     <div className="chess-page">
-      <div className="chess-topbar">
-        <div className="chess-topbar-inner">
-          <a className="chess-brand" href="?ajedrez" aria-label="Ajedrez de Jorge">
-            <span className="chess-brand-icon" aria-hidden="true">♞</span>
-            <span>Jorge<span className="chess-brand-divider">/</span>Ajedrez</span>
-          </a>
-          <a className="chess-home" href="./"><ArrowLeft size={16} aria-hidden="true" /> Volver al sitio</a>
-        </div>
-      </div>
-
       <main className="chess-main">
         <div className="chess-heading">
           <h1>Ajedrez</h1>
@@ -298,41 +277,43 @@ export default function ChessGame() {
         </div>
       </main>
 
-      <Dialog open={dialog !== null} onOpenChange={(open) => { if (!open) setDialog(null) }}>
-        <DialogContent
-          className="chess-dialog"
-          showCloseButton={false}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            dialogTrigger.current?.focus()
-          }}
-        >
-          {dialog?.type === 'promotion' ? (
-            <>
-              <DialogTitle>Coronar peón</DialogTitle>
-              <DialogDescription>Elige la pieza en la que se convierte tu peón.</DialogDescription>
-              <div className="chess-promotion-options">
-                {dialog.moves.map((move) => move.promotion && (
-                  <button type="button" className="chess-control" onClick={() => play(move)} key={move.promotion}>
-                    <Piece color={move.color} type={move.promotion} />
-                    {pieceNames[move.promotion]}
-                  </button>
-                ))}
-              </div>
-              <button type="button" className="chess-control" onClick={() => setDialog(null)}>Cancelar</button>
-            </>
-          ) : dialog?.type === 'reset' && (
-            <>
-              <DialogTitle>Empezar una nueva partida</DialogTitle>
-              <DialogDescription>Se borrarán los movimientos de la partida actual.</DialogDescription>
-              <div className="chess-dialog-actions">
-                <button type="button" className="chess-control" onClick={() => setDialog(null)}>Cancelar</button>
-                <button type="button" className="chess-control chess-control--primary" onClick={reset}>Empezar</button>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <Dialog.Root open={dialog !== null} onOpenChange={(open) => { if (!open) setDialog(null) }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="chess-dialog-overlay" />
+          <Dialog.Content
+            className="chess-dialog"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              dialogTrigger.current?.focus()
+            }}
+          >
+            {dialog?.type === 'promotion' ? (
+              <>
+                <Dialog.Title>Coronar peón</Dialog.Title>
+                <Dialog.Description>Elige la pieza en la que se convierte tu peón.</Dialog.Description>
+                <div className="chess-promotion-options">
+                  {dialog.moves.map((move) => move.promotion && (
+                    <button type="button" className="chess-control" onClick={() => play(move)} key={move.promotion}>
+                      <Piece color={move.color} type={move.promotion} />
+                      {pieceNames[move.promotion]}
+                    </button>
+                  ))}
+                </div>
+                <Dialog.Close className="chess-control">Cancelar</Dialog.Close>
+              </>
+            ) : dialog?.type === 'reset' && (
+              <>
+                <Dialog.Title>Empezar una nueva partida</Dialog.Title>
+                <Dialog.Description>Se borrarán los movimientos de la partida actual.</Dialog.Description>
+                <div className="chess-dialog-actions">
+                  <Dialog.Close className="chess-control">Cancelar</Dialog.Close>
+                  <button type="button" className="chess-control chess-control--primary" onClick={reset}>Empezar</button>
+                </div>
+              </>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   )
 }
