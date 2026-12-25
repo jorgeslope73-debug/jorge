@@ -12,6 +12,8 @@ import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
 import type { SavedGame } from './savedGames'
 import MatchChat from './MatchChat'
 import type { Board3DProps } from './Board3D'
+import { motionDuration } from './boardMotion'
+import type { BoardMotion } from './boardMotion'
 import './chess.css'
 
 // Begin downloading the 3D engine immediately, in parallel with the connection.
@@ -57,7 +59,6 @@ function Piece({ color, type }: { color: Color; type: PieceSymbol }) {
   return <span aria-hidden="true" className={`chess-piece chess-piece--${color}`} data-piece={type} />
 }
 
-type BoardMotion = { id: string; move: Move; tilt: boolean }
 type MotionSnapshot = { round: number; revision: number; flipped: boolean; connected: boolean; enabled: boolean; motion: BoardMotion | null }
 type TravellingPiece = { from: Square; to: Square; type: PieceSymbol; color: Color; promotion?: PieceSymbol }
 
@@ -78,15 +79,16 @@ function useBoardMotion(round: number, revision: number, flipped: boolean, conne
     const animate = enabled && snapshot.enabled && connected && snapshot.connected &&
       snapshot.round === round && revision === snapshot.revision + 1 && snapshot.flipped === flipped &&
       lastMove && !prefersReducedMotion()
-    setSnapshot({ round, revision, flipped, connected, enabled, motion: animate ? { id: `${round}:${revision}`, move: lastMove, tilt: true } : null })
+    setSnapshot({ round, revision, flipped, connected, enabled, motion: animate ? { id: `${round}:${revision}`, move: lastMove, cinematic: Boolean(lastMove.captured) } : null })
   }
   const motion = snapshot.motion
   useEffect(() => {
     if (!motion) return
-    // Ensure an interrupted CSS animation cannot leave the board locked.
+    // Allow the longer capture sequence to finish, but never leave input locked
+    // if WebGL or the fallback animation is interrupted.
     const timer = window.setTimeout(() => {
       setSnapshot((current) => current.motion?.id === motion.id ? { ...current, motion: null } : current)
-    }, 1120)
+    }, motionDuration(motion) + 850)
     return () => window.clearTimeout(timer)
   }, [motion])
   return {
@@ -96,7 +98,7 @@ function useBoardMotion(round: number, revision: number, flipped: boolean, conne
       if (!lastMove || prefersReducedMotion()) return
       setSnapshot((current) => current.motion || current.round !== round || current.revision !== revision
         ? current
-        : { ...current, motion: { id: `${round}:${revision}:replay`, move: lastMove, tilt: enabled } })
+        : { ...current, motion: { id: `${round}:${revision}:replay`, move: lastMove, cinematic: enabled && Boolean(lastMove.captured) } })
     },
   }
 }

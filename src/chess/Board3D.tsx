@@ -8,10 +8,11 @@ import {
 } from 'three'
 import type { BufferGeometry, Material } from 'three'
 import { makePieceGeometries } from './threePieces'
+import { isCinematicCapture, motionDuration } from './boardMotion'
+import type { BoardMotion } from './boardMotion'
 
 type Chessman = { square: Square; color: Color; type: PieceSymbol }
 type Journey = { from: Square; to: Square; color: Color; type: PieceSymbol; promotion?: PieceSymbol }
-type Motion = { id: string; move: Move; tilt: boolean }
 
 export type Board3DState = {
   board: (Chessman | null)[][]
@@ -23,7 +24,7 @@ export type Board3DState = {
   trace: Journey[]
   checked: Square | null
   focused: Square | null
-  motion: Motion | null
+  motion: BoardMotion | null
   movingPieces: Journey[]
   introRound: number | null
 }
@@ -41,7 +42,6 @@ const light = new ThreeColor('#d2c9dd')
 const dark = new ThreeColor('#80738f')
 const gold = new ThreeColor('#f3cb76')
 const normalFrame = new ThreeColor('#493952')
-const duration = 960
 const introDuration = 2850
 function smooth(t: number) {
   const p = Math.min(1, Math.max(0, t))
@@ -141,13 +141,19 @@ class ChessScene {
   private pickable: Mesh[] = []
   private moving: MovingMesh[] = []
   private captured: Mesh | null = null
+  private capturePosition = new Vector3()
+  private captureDirection = new Vector3()
+  private impactGeometry = new RingGeometry(.46, .52, 48)
+  private impactMaterial = new MeshBasicMaterial({ color: '#ffdfa0', transparent: true, opacity: 0, depthWrite: false })
+  private impactRing = plane(this.impactGeometry, this.impactMaterial, .035)
+  private cameraTarget = new Vector3()
   private observer: ResizeObserver
   private state: Board3DState | null = null
   private introRound: number | null = null
   private introStart: number | null = null
   private introFrameTime: number | null = null
   private introFinishedRound: number | null = null
-  private animationStart = 0
+  private animationStart: number | null = null
   private animationId: string | null = null
   private finishedId: string | null = null
   private raf = 0
@@ -222,7 +228,8 @@ class ChessScene {
     arrow.lineTo(-.15, .17)
     arrow.closePath()
     this.arrowHeadGeometry = new ShapeGeometry(arrow)
-    this.scene.add(this.labelMesh, this.pieces, this.overlays, this.moves)
+    this.impactRing.visible = false
+    this.scene.add(this.labelMesh, this.pieces, this.overlays, this.moves, this.impactRing)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(surface)
     this.resize()
@@ -253,8 +260,8 @@ class ChessScene {
   }
 
   private createPiece(piece: { color: Color; type: PieceSymbol }, ghost = false) {
-    const geometry = !ghost && this.introRound !== null && this.introFinishedRound !== this.introRound
-      ? this.introGeometry[piece.type] : this.modelGeometry[piece.type]
+    const flight = !ghost && ((this.introRound !== null && this.introFinishedRound !== this.introRound) || isCinematicCapture(this.state?.motion ?? null))
+    const geometry = flight ? this.introGeometry[piece.type] : this.modelGeometry[piece.type]
     const mesh = new Mesh(geometry, ghost ? this.ghostMaterial[piece.color] : this.pieceMaterial[piece.color])
     mesh.castShadow = !ghost
     mesh.receiveShadow = !ghost
@@ -262,8 +269,16 @@ class ChessScene {
       const outline = new Mesh(geometry, this.outlineMaterial[piece.color])
       outline.name = 'piece-outline'
       mesh.add(outline)
+      // Cinematics start/end in the relief pose, not in an upright pop.
+      if (flight && this.introRound === null) this.morphPiece(mesh, 1)
     }
     return mesh
+  }
+
+  private morphPiece(mesh: Mesh, amount: number) {
+    if (mesh.morphTargetInfluences) mesh.morphTargetInfluences[0] = amount
+    const outline = mesh.getObjectByName('piece-outline')
+    if (outline instanceof Mesh && outline.morphTargetInfluences) outline.morphTargetInfluences[0] = amount
   }
 
   private addMarker(square: Square, capture: boolean, focused = false) {
@@ -310,7 +325,7 @@ class ChessScene {
       const id = state.motion?.id ?? null
       if (id !== this.animationId) {
         this.animationId = id
-        this.animationStart = performance.now()
+        this.animationStart = null
         this.finishedId = null
       }
       this.frameMaterial.color.copy(state.myTurn ? new ThreeColor('#21603b') : normalFrame)
@@ -322,6 +337,7 @@ class ChessScene {
       this.pickable = []
       this.moving = []
       this.captured = null
+      this.impactRing.visible = false
       const last = new Set(state.lastPieces.flatMap(move => [move.from, move.to]))
       const inFlight = new Set(state.movingPieces.map(piece => piece.to))
       for (let r = 0; r < 8; r++) {
@@ -359,7 +375,9 @@ class ChessScene {
         if (move.captured) {
           const captureSquare = move.isEnPassant() ? `${move.to[0]}${move.from[1]}` as Square : move.to
           const mesh = this.createPiece({ type: move.captured, color: move.color === 'w' ? 'b' : 'w' })
-          mesh.position.copy(world(captureSquare, state.flipped))
+          this.capturePosition.copy(world(captureSquare, state.flipped))
+          this.captureDirection.copy(world(move.to, state.flipped)).sub(world(move.from, state.flipped)).normalize()
+          mesh.position.copy(this.capturePosition)
           this.moves.add(mesh)
           this.captured = mesh
         }
@@ -378,22 +396,51 @@ class ChessScene {
     if (this.disposed || this.failed || !this.state) return
     try {
       const motion = this.state.motion
-      const t = motion ? Math.min(1, Math.max(0, (time - this.animationStart) / duration)) : 0
-      const travel = Math.min(1, Math.max(0, (t - .12) / .64))
-      const eased = travel * travel * (3 - 2 * travel)
+      const cinematic = isCinematicCapture(motion)
+      const firstMotionFrame = Boolean(motion && this.animationStart === null)
+      if (firstMotionFrame) this.animationStart = time
+      const t = motion ? Math.min(1, Math.max(0, (time - this.animationStart!) / motionDuration(motion))) : 0
+      // Ordinary moves stay quick. Captures wait for the camera to descend,
+      // then approach, strike, and leave time for the camera to rise again.
+      const travel = Math.min(1, Math.max(0, cinematic ? (t - .20) / .43 : (t - .12) / .64))
+      const eased = smooth(travel)
+      const dive = cinematic ? smooth(t / .28) * (1 - smooth((t - .72) / .28)) : 0
+      const relief = 1 - dive
+      const impact = cinematic ? smooth((t - .595) / .16) : 0
       for (const { mesh, start, end, promotion } of this.moving) {
         mesh.position.copy(start).lerp(end, eased)
-        mesh.position.y = Math.sin(Math.PI * travel) * .33
-        if (promotion && travel > .93 && mesh.geometry !== this.modelGeometry[promotion]) {
-          mesh.geometry = this.modelGeometry[promotion]
+        mesh.position.y = Math.sin(Math.PI * travel) * (cinematic ? .46 : .33)
+        const promotedGeometry = promotion && (cinematic ? this.introGeometry[promotion] : this.modelGeometry[promotion])
+        if (promotedGeometry && travel > .93 && mesh.geometry !== promotedGeometry) {
+          mesh.geometry = promotedGeometry
+          mesh.updateMorphTargets()
           const outline = mesh.getObjectByName('piece-outline')
-          if (outline instanceof Mesh) outline.geometry = mesh.geometry
+          if (outline instanceof Mesh) {
+            outline.geometry = mesh.geometry
+            outline.updateMorphTargets()
+          }
         }
+        if (cinematic) this.morphPiece(mesh, relief)
       }
       if (this.captured) {
-        const scale = 1 - Math.min(1, Math.max(0, (travel - .65) / .35))
+        const scale = 1 - (cinematic ? impact : Math.min(1, Math.max(0, (travel - .65) / .35)))
         this.captured.scale.setScalar(Math.max(.001, scale))
         this.captured.visible = scale > .005
+        if (cinematic) {
+          this.morphPiece(this.captured, relief)
+          // A restrained piece reaction, always in the actual capture square
+          // (which differs from the destination for en passant).
+          this.captured.position.copy(this.capturePosition).addScaledVector(this.captureDirection, .52 * impact)
+          this.captured.position.y = Math.sin(Math.PI * impact) * .23
+          this.captured.rotation.x = this.captureDirection.z * .65 * impact
+          this.captured.rotation.z = -this.captureDirection.x * .65 * impact
+          const wave = Math.min(1, Math.max(0, (t - .605) / .18))
+          this.impactRing.visible = wave > 0 && wave < 1
+          this.impactRing.position.copy(this.capturePosition)
+          this.impactRing.position.y = .035
+          this.impactRing.scale.setScalar(.78 + 1.5 * wave)
+          this.impactMaterial.opacity = .78 * (1 - wave) ** 2
+        }
       }
       const intro = this.introRound !== null && this.introFinishedRound !== this.introRound
       const firstIntroFrame = intro && this.introStart === null
@@ -422,17 +469,37 @@ class ChessScene {
         )
         this.camera.lookAt(target)
         viewSize = 2.65 + 1.69 * smooth((progress - .08) / .87)
+      } else if (cinematic && t < 1 && this.moving.length) {
+        // Dolly from the overhead view towards the action; follow the attacker
+        // while sweeping around the capture, then return to the exact same view.
+        const attacker = this.moving[0]
+        const follow = smooth((t - .16) / .46)
+        const target = this.cameraTarget.copy(attacker.start).lerp(attacker.end, follow).multiplyScalar(dive)
+        target.y = .32 * dive
+        const angle = 55 * dive * Math.PI / 180
+        const azimuth = (-56 + 108 * smooth((t - .12) / .68)) * Math.PI / 180
+        // A brief camera recoil at contact adds emphasis without spinning the board.
+        const kick = Math.sin(Math.PI * Math.min(1, Math.max(0, (t - .607) / .095))) * .065
+        this.camera.up.set(0, 0, -1)
+        this.camera.position.set(
+          target.x + 13 * Math.sin(angle) * Math.sin(azimuth),
+          target.y + 13 * Math.cos(angle),
+          target.z + 13 * Math.sin(angle) * Math.cos(azimuth),
+        )
+        this.camera.lookAt(target)
+        viewSize = 4.34 - 2.13 * dive + kick
+        for (const piece of this.pieces.children) if (piece instanceof Mesh) this.morphPiece(piece, relief)
       } else {
-        // Exact overhead for the entire game, including moves and replay.
+        // Exact overhead for ordinary moves and after the capture cinematic.
         this.camera.position.set(0, 13, 0)
         this.camera.up.set(0, 0, -1)
         this.camera.lookAt(0, 0, 0)
       }
       if (intro) {
-        const relief = smooth((progress - .53) / .42)
-        this.pieces.traverse(object => {
-          if (object instanceof Mesh && object.morphTargetInfluences) object.morphTargetInfluences[0] = relief
-        })
+        const introRelief = smooth((progress - .53) / .42)
+        for (const piece of this.pieces.children) if (piece instanceof Mesh) this.morphPiece(piece, introRelief)
+      } else if (cinematic && t === 1) {
+        for (const piece of this.pieces.children) if (piece instanceof Mesh) this.morphPiece(piece, 1)
       }
       const ratio = this.width / this.height
       const halfHeight = viewSize / Math.min(1, ratio)
@@ -443,6 +510,7 @@ class ChessScene {
       this.camera.bottom = -halfHeight
       this.camera.updateProjectionMatrix()
       this.renderer.render(this.scene, this.camera)
+      if (firstMotionFrame) this.animationStart = performance.now()
       if (firstIntroFrame) {
         // The first draw may compile shaders. Start counting only once drawn.
         this.introStart = performance.now()
@@ -497,12 +565,12 @@ class ChessScene {
     for (const geometry of [
       ...Object.values(this.modelGeometry), ...Object.values(this.introGeometry), this.tileGeometry, this.frameGeometry,
       this.rimGeometry, this.labelsGeometry, this.dotGeometry, this.ringGeometry,
-      this.arrowGeometry, this.arrowHeadGeometry,
+      this.arrowGeometry, this.arrowHeadGeometry, this.impactGeometry,
     ]) geometry.dispose()
     for (const material of [
       ...Object.values(this.pieceMaterial), ...Object.values(this.ghostMaterial), ...Object.values(this.outlineMaterial),
       this.frameMaterial, this.rimMaterial, this.labelsMaterial, this.markerMaterial,
-      this.focusMaterial, this.arrowMaterial,
+      this.focusMaterial, this.arrowMaterial, this.impactMaterial,
     ]) material.dispose()
     for (const texture of this.labels) texture.dispose()
     this.scene.traverse(object => {
