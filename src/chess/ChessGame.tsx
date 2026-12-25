@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
-import { ArrowDownUp, ChevronRight, ExternalLink, Link2, MessageCircle, RotateCcw, Users } from 'lucide-react'
+import { ArrowDownUp, Box, ChevronRight, ExternalLink, Link2, MessageCircle, RotateCcw, Users } from 'lucide-react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { QRCodeCanvas } from 'qrcode.react'
 import type { MatchMode, MatchState, OnlineMatch } from './onlineMatch'
@@ -40,6 +40,93 @@ function replay(moves: string[]) {
 
 function Piece({ color, type }: { color: Color; type: PieceSymbol }) {
   return <span aria-hidden="true" className={`chess-piece chess-piece--${color}`}>{glyphs[type]}</span>
+}
+
+type BoardMotion = { id: string; move: Move }
+type MotionSnapshot = { round: number; revision: number; flipped: boolean; connected: boolean; enabled: boolean; motion: BoardMotion | null }
+type TravellingPiece = { from: Square; to: Square; type: PieceSymbol; color: Color; promotion?: PieceSymbol }
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function savedMotionPreference() {
+  try { return localStorage.getItem('jorge:ajedrez:animacion-3d') !== 'off' }
+  catch { return true }
+}
+
+function useBoardMotion(round: number, revision: number, flipped: boolean, connected: boolean, enabled: boolean, lastMove: Move | undefined) {
+  const [snapshot, setSnapshot] = useState<MotionSnapshot>({ round, revision, flipped, connected, enabled, motion: null })
+  if (snapshot.round !== round || snapshot.revision !== revision || snapshot.flipped !== flipped ||
+    snapshot.connected !== connected || snapshot.enabled !== enabled) {
+    // Animate only one newly confirmed move, not a loaded game or a resynchronised history.
+    const animate = enabled && snapshot.enabled && connected && snapshot.connected &&
+      snapshot.round === round && revision === snapshot.revision + 1 && snapshot.flipped === flipped &&
+      lastMove && !prefersReducedMotion()
+    setSnapshot({ round, revision, flipped, connected, enabled, motion: animate ? { id: `${round}:${revision}`, move: lastMove } : null })
+  }
+  const motion = snapshot.motion
+  useEffect(() => {
+    if (!motion) return
+    // Ensure an interrupted CSS animation cannot leave the board locked.
+    const timer = window.setTimeout(() => {
+      setSnapshot((current) => current.motion?.id === motion.id ? { ...current, motion: null } : current)
+    }, 1120)
+    return () => window.clearTimeout(timer)
+  }, [motion])
+  return {
+    motion,
+    finish: (id: string) => setSnapshot((current) => current.motion?.id === id ? { ...current, motion: null } : current),
+  }
+}
+
+function travellingPieces(move: Move): TravellingPiece[] {
+  const pieces: TravellingPiece[] = [{ from: move.from, to: move.to, type: move.piece, color: move.color, promotion: move.promotion }]
+  if (move.isKingsideCastle() || move.isQueensideCastle()) {
+    const rank = move.from[1]
+    const short = move.isKingsideCastle()
+    pieces.push({ from: `${short ? 'h' : 'a'}${rank}` as Square, to: `${short ? 'f' : 'd'}${rank}` as Square, type: 'r', color: move.color })
+  }
+  return pieces
+}
+
+function squarePosition(square: Square, flipped: boolean) {
+  const column = square.charCodeAt(0) - 97
+  const row = 8 - Number(square[1])
+  return flipped ? { column: 7 - column, row: 7 - row } : { column, row }
+}
+
+function travelStyle(from: Square, to: Square, flipped: boolean): CSSProperties {
+  const start = squarePosition(from, flipped)
+  const end = squarePosition(to, flipped)
+  return {
+    left: `${start.column * 12.5}%`,
+    top: `${start.row * 12.5}%`,
+    '--travel-x': `${(end.column - start.column) * 100}%`,
+    '--travel-y': `${(end.row - start.row) * 100}%`,
+  } as CSSProperties
+}
+
+function MoveLayer({ move, pieces, flipped }: { move: Move; pieces: TravellingPiece[]; flipped: boolean }) {
+  const captureSquare = move.isEnPassant() ? `${move.to[0]}${move.from[1]}` as Square : move.to
+  return (
+    <div className="chess-motion-layer" aria-hidden="true">
+      {move.captured && (
+        <div className="chess-motion-captured" style={travelStyle(captureSquare, captureSquare, flipped)}>
+          <Piece color={move.color === 'w' ? 'b' : 'w'} type={move.captured} />
+        </div>
+      )}
+      {pieces.map((piece) => (
+        <div className="chess-motion-travel" key={piece.from} style={travelStyle(piece.from, piece.to, flipped)}>
+          <span className="chess-motion-shadow" />
+          <span className="chess-motion-body">
+            <span className={piece.promotion ? 'chess-motion-original chess-motion-promoting' : 'chess-motion-original'}><Piece color={piece.color} type={piece.type} /></span>
+            {piece.promotion && <span className="chess-motion-promoted"><Piece color={piece.color} type={piece.promotion} /></span>}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function moveLabel(move: Move) {
@@ -209,6 +296,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const [selected, setSelected] = useState<Square | null>(null)
   const [focusedSquare, setFocusedSquare] = useState<Square>(online?.mode.role === 'guest' ? 'e7' : 'e2')
   const [flipped, setFlipped] = useState(online?.mode.role === 'guest')
+  const [motionEnabled, setMotionEnabled] = useState(savedMotionPreference)
   const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
   const [dismissedResult, setDismissedResult] = useState<{ round: number; rivalReady: boolean } | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
@@ -229,7 +317,10 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const turn = game.turn()
   const playerColor = online?.mode.role === 'guest' ? 'b' : 'w'
   const connected = online?.state.status === 'ready'
-  const canPlay = connected && !over && !online.state.pending && playerColor === turn
+  const round = online?.state.round ?? 1
+  const { motion, finish: finishMotion } = useBoardMotion(round, moves.length, flipped, connected, motionEnabled, lastMove)
+  const movingPieces = motion ? travellingPieces(motion.move) : []
+  const canPlay = connected && !over && !motion && !online.state.pending && playerColor === turn
   const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
   const opponent = turn === 'w' ? 'b' : 'w'
   const statusColor = game.isCheckmate() ? opponent : turn
@@ -242,10 +333,9 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
   const showShare = !online || online.mode.role === 'host'
   const roomReady = Boolean(online?.state.room)
   const dialogOpen = dialog !== null && (dialog.type !== 'share' || roomReady)
-  const round = online?.state.round ?? 1
   const myReady = Boolean(online?.state.rematch[playerColor])
   const rivalReady = Boolean(online?.state.rematch[playerColor === 'w' ? 'b' : 'w'])
-  const resultOpen = Boolean(online && over && !dialogOpen &&
+  const resultOpen = Boolean(online && over && !dialogOpen && !motion &&
     (dismissedResult?.round !== round || (rivalReady && !dismissedResult.rivalReady)))
   const rematchPrompt = !connected ? 'Tu rival no está conectado.' :
     !online?.state.rematchSupported ? 'Para repetir, ambos necesitáis la última versión del juego.' :
@@ -257,6 +347,12 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
     const panel = historyRef.current
     if (panel) panel.scrollTop = panel.scrollHeight
   }, [moves])
+
+  function toggleMotion() {
+    const enabled = !motionEnabled
+    setMotionEnabled(enabled)
+    try { localStorage.setItem('jorge:ajedrez:animacion-3d', enabled ? 'on' : 'off') } catch { /* Optional preference. */ }
+  }
 
   function play(move: Move) {
     if (!canPlay || !online) return
@@ -331,49 +427,56 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
           {online && <MatchChat messages={online.state.chat} connected={connected} playerColor={playerColor} send={online.sendChat} />}
           <section aria-label="Partida de ajedrez" className="chess-play">
             <Player color={topColor} active={connected && !over && turn === topColor} moves={history} isYou={topColor === playerColor} />
-            <div className="chess-board-frame">
-              <div className="chess-board" role="grid" aria-label="Tablero de ajedrez" ref={boardRef}>
-                {board.map((row, rowIndex) => {
-                  const rank = flipped ? rowIndex + 1 : 8 - rowIndex
-                  return (
-                    <div className="chess-board-row" role="row" key={rank}>
-                      {row.map((piece, columnIndex) => {
-                        const file = files[columnIndex]
-                        const square = `${file}${rank}` as Square
-                        const active = selected === square
-                        const destination = legalMoves.find((move) => move.to === square)
-                        const last = lastMove?.from === square || lastMove?.to === square
-                        const checked = inCheck && piece?.type === 'k' && piece.color === turn
-                        const tone = (rowIndex + columnIndex) % 2 === 0 ? 'light' : 'dark'
-                        const label = piece ? `${square}, ${pieceNames[piece.type]} de ${colorNames[piece.color].toLowerCase()}` : square
+            <div className="chess-board-stage">
+              <div className="chess-board-frame" data-motion={motion ? String(moves.length % 2) : undefined}
+                onAnimationEnd={(event) => {
+                  if (motion && event.target === event.currentTarget && event.animationName.startsWith('chess-camera-')) finishMotion(motion.id)
+                }}>
+                <div className="chess-board" role="grid" aria-label="Tablero de ajedrez" ref={boardRef}>
+                  {board.map((row, rowIndex) => {
+                    const rank = flipped ? rowIndex + 1 : 8 - rowIndex
+                    return (
+                      <div className="chess-board-row" role="row" key={rank}>
+                        {row.map((piece, columnIndex) => {
+                          const file = files[columnIndex]
+                          const square = `${file}${rank}` as Square
+                          const active = selected === square
+                          const destination = legalMoves.find((move) => move.to === square)
+                          const last = lastMove?.from === square || lastMove?.to === square
+                          const checked = inCheck && piece?.type === 'k' && piece.color === turn
+                          const tone = (rowIndex + columnIndex) % 2 === 0 ? 'light' : 'dark'
+                          const label = piece ? `${square}, ${pieceNames[piece.type]} de ${colorNames[piece.color].toLowerCase()}` : square
 
-                        return (
-                          <div role="gridcell" key={square} className="chess-cell">
-                            <button
-                              type="button"
-                              className={`chess-square chess-square--${tone}`}
-                              data-square={square}
-                              data-last={last || undefined}
-                              data-check={checked || undefined}
-                              aria-label={destination ? `${label}, movimiento legal` : label}
-                              aria-pressed={active && canPlay}
-                              aria-disabled={!canPlay || undefined}
-                              tabIndex={square === focusedSquare ? 0 : -1}
-                              onFocus={() => setFocusedSquare(square)}
-                              onClick={(event) => chooseSquare(square, event.currentTarget)}
-                              onKeyDown={(event) => boardKeys(event, rowIndex, columnIndex)}
-                            >
-                              {columnIndex === 0 && <span className="chess-rank" aria-hidden="true">{rank}</span>}
-                              {rowIndex === 7 && <span className="chess-file" aria-hidden="true">{file}</span>}
-                              {piece && <Piece color={piece.color} type={piece.type} />}
-                              {destination && <span className={destination.captured ? 'chess-target chess-target--capture' : 'chess-target'} aria-hidden="true" />}
-                            </button>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )
-                })}
+                          return (
+                            <div role="gridcell" key={square} className="chess-cell">
+                              <button
+                                type="button"
+                                className={`chess-square chess-square--${tone}`}
+                                data-square={square}
+                                data-last={last || undefined}
+                                data-check={checked || undefined}
+                                data-in-flight={movingPieces.some((moving) => moving.to === square) || undefined}
+                                aria-label={destination ? `${label}, movimiento legal` : label}
+                                aria-pressed={active && canPlay}
+                                aria-disabled={!canPlay || undefined}
+                                tabIndex={square === focusedSquare ? 0 : -1}
+                                onFocus={() => setFocusedSquare(square)}
+                                onClick={(event) => chooseSquare(square, event.currentTarget)}
+                                onKeyDown={(event) => boardKeys(event, rowIndex, columnIndex)}
+                              >
+                                {columnIndex === 0 && <span className="chess-rank" aria-hidden="true">{rank}</span>}
+                                {rowIndex === 7 && <span className="chess-file" aria-hidden="true">{file}</span>}
+                                {piece && <Piece color={piece.color} type={piece.type} />}
+                                {destination && <span className={destination.captured ? 'chess-target chess-target--capture' : 'chess-target'} aria-hidden="true" />}
+                              </button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })}
+                  {motion && <MoveLayer key={motion.id} move={motion.move} pieces={movingPieces} flipped={flipped} />}
+                </div>
               </div>
             </div>
 
@@ -383,7 +486,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
                 <strong>{status.title}</strong>
                 {(status.tone !== 'normal' || !moveDescription) && <p>{status.detail}</p>}
                 {moveDescription && <p className="chess-last-move">{moveDescription}</p>}
-                {over && !resultOpen && <button type="button" className="chess-control chess-result-options" onClick={() => setDismissedResult(null)}>Repetir o cerrar partida</button>}
+                {over && !motion && !resultOpen && <button type="button" className="chess-control chess-result-options" onClick={() => setDismissedResult(null)}>Repetir o cerrar partida</button>}
               </div>
             )}
           </section>
@@ -395,7 +498,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
                 <h2>{status.title}</h2>
                 <p>{status.detail}</p>
                 {moveDescription && <p className="chess-last-move">{moveDescription}</p>}
-                {over && !resultOpen && <button type="button" className="chess-control chess-result-options" onClick={() => setDismissedResult(null)}>Repetir o cerrar partida</button>}
+                {over && !motion && !resultOpen && <button type="button" className="chess-control chess-result-options" onClick={() => setDismissedResult(null)}>Repetir o cerrar partida</button>}
               </div>
             </div>
 
@@ -434,6 +537,7 @@ function Board({ online, createRoom, shareOnCreate = false }: { online?: OnlineB
                   )}
                   <div className="chess-secondary-controls">
                     <button type="button" className="chess-control" onClick={() => setFlipped((current) => !current)}><ArrowDownUp size={16} aria-hidden="true" /> Girar</button>
+                    <button type="button" className="chess-control chess-motion-toggle" aria-pressed={motionEnabled} aria-label="Animación 3D" title="Activar o desactivar la animación 3D" onClick={toggleMotion}><Box size={16} aria-hidden="true" /> 3D</button>
                     <button type="button" className="chess-control" onClick={(event) => showDialog('leave', event.currentTarget)}>Salir</button>
                   </div>
                   <a className="chess-lobby-link" href={window.location.pathname} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" /> Otra partida en otra pestaña</a>
