@@ -10,7 +10,6 @@ import MatchChat from './MatchChat'
 import './chess.css'
 
 const emptyMoves: string[] = []
-const glyphs = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
 const pieceNames = { k: 'rey', q: 'dama', r: 'torre', b: 'alfil', n: 'caballo', p: 'peón' }
 const colorNames = { w: 'Blancas', b: 'Negras' }
 const spanishNotation: Record<string, string> = { K: 'R', Q: 'D', R: 'T', B: 'A', N: 'C' }
@@ -39,7 +38,8 @@ function replay(moves: string[]) {
 }
 
 function Piece({ color, type }: { color: Color; type: PieceSymbol }) {
-  return <span aria-hidden="true" className={`chess-piece chess-piece--${color}`}>{glyphs[type]}</span>
+  // Use a fixed-colour image instead of OS-dependent chess/emoji glyphs.
+  return <span aria-hidden="true" className={`chess-piece chess-piece--${color}`} data-piece={type} />
 }
 
 type BoardMotion = { id: string; move: Move; tilt: boolean }
