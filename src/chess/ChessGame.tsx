@@ -454,9 +454,12 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const turn = game.turn()
   const connected = online?.state.status === 'ready'
   const round = online?.state.round ?? 1
-  // Only an empty, newly connected round gets the flyover; resumes and ongoing
-  // positions remain instantly playable. Reduced-motion mode skips it.
-  const introRound = connected && moves.length === 0 && !flatReady && introFinishedRound !== round && !prefersReducedMotion() ? round : null
+  // The home screen gets the flyover as soon as the 3D board is ready. A fresh
+  // host can also see it before the opponent joins, after closing the share dialog.
+  // Wait for a guest's confirmed position to avoid flying over a resumed game.
+  const introPositionReady = !online || connected || (online.mode.role === 'host' && !online.mode.saved)
+  const introRound = introPositionReady && dialog?.type !== 'share' && moves.length === 0 && !flatReady &&
+    introFinishedRound !== round && !prefersReducedMotion() ? round : null
   const { motion, finish: finishMotion, replayLast } = useBoardMotion(round, moves.length, flipped, connected, motionEnabled, lastMove)
   const movingPieces = motion ? travellingPieces(motion.move) : []
   const lastPieces = lastMove ? travellingPieces(lastMove) : []
