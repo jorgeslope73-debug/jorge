@@ -91,6 +91,11 @@ export function opening(start: () => void) {
   window.addEventListener('pointerdown', unlock)
   window.addEventListener('keyup', unlock)
   let done = false
+  let king: ReturnType<typeof import('./king').openingKing> | undefined
+  let revealed = -1
+  void import('./king').then(({ openingKing }) => {
+    if (!done) king = openingKing()
+  }).catch(() => { /* Keep the title and particles on devices without WebGL. */ })
   let sounded = false
   let begin = 0
   function finish() {
@@ -100,6 +105,7 @@ export function opening(start: () => void) {
     window.removeEventListener('pointerdown', unlock)
     window.removeEventListener('keyup', unlock)
     canvas.remove()
+    king?.dispose()
     if (audio) void audio.close().catch(() => {})
     start()
   }
@@ -119,9 +125,30 @@ export function opening(start: () => void) {
       canvas.width = w
       canvas.height = h
     }
-    const scale = Math.min(w / 1040, h / Math.max(420, mask.height * unit * 1.4), ratio) * (.93 + .07 * ease(t / 2.2))
+    const scale = Math.min(w / 1040, h / 760, ratio) * (.93 + .07 * ease(t / 2.2))
     ctx.setTransform(scale, 0, 0, scale, w / 2, h / 2)
     ctx.clearRect(-w / scale, -h / scale, 2 * w / scale, 2 * h / scale)
+    const lift = king ? 212 : 0
+    if (king) {
+      if (revealed < 0) revealed = t
+      const opacity = ease((t - revealed) / .48) * (1 - ease((t - 2.08) / .58))
+      if (opacity > 0) {
+        ctx.globalAlpha = opacity
+        const glow = ctx.createRadialGradient(0, -102, 0, 0, -102, 265)
+        glow.addColorStop(0, '#ffb34e47')
+        glow.addColorStop(1, '#ffb34e00')
+        ctx.fillStyle = glow
+        ctx.fillRect(-265, -367, 530, 530)
+        try {
+          const image = king.frame(ease(t / 2.7))
+          ctx.drawImage(image, -117, -328 + 24 * (1 - opacity), 234, 416)
+        } catch {
+          king.dispose()
+          king = undefined
+        }
+      }
+    }
+    ctx.translate(0, lift)
     ctx.globalCompositeOperation = 'lighter'
     const fade = ease(t / .35) * (1 - ease((t - 2.48) / .64))
     const solid = ease((t - 1.12) / .34) * (1 - ease((t - 2.08) / .22))
