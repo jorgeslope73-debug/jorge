@@ -171,6 +171,31 @@ button { font: inherit; }
   user-select: none;
 }
 
+/* WebGL draws the real board and pieces; the original buttons remain in the
+   accessibility tree for keyboard operation and as a complete 2D fallback. */
+.chess-board--3d {
+  aspect-ratio: 1.16;
+  background: #211a2c;
+}
+.chess-board--3d .chess-board-row {
+  opacity: 0;
+  pointer-events: none;
+}
+.chess-3d-surface {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  touch-action: manipulation;
+}
+.chess-board--3d .chess-3d-surface {
+  visibility: visible;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.chess-3d-canvas { display: block; width: 100%; height: 100%; }
+
 .chess-board-frame[data-motion] .chess-board { overflow: visible; transform-style: preserve-3d; }
 .chess-board-row:first-child .chess-cell:first-child .chess-square { border-top-left-radius: 8px; }
 .chess-board-row:first-child .chess-cell:last-child .chess-square { border-top-right-radius: 8px; }

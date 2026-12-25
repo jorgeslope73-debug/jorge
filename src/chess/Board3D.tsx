@@ -1,0 +1,450 @@
+import { useEffect, useRef } from 'react'
+import type { Color, Move, PieceSymbol, Square } from 'chess.js'
+import {
+  ACESFilmicToneMapping, AmbientLight, BoxGeometry, CanvasTexture, CircleGeometry,
+  Color as ThreeColor, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PlaneGeometry, Raycaster,
+  RingGeometry, Scene, Shape, ShapeGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+} from 'three'
+import type { BufferGeometry, Material } from 'three'
+import { makePieceGeometries } from './threePieces'
+
+type Chessman = { square: Square; color: Color; type: PieceSymbol }
+type Journey = { from: Square; to: Square; color: Color; type: PieceSymbol; promotion?: PieceSymbol }
+type Motion = { id: string; move: Move; tilt: boolean }
+
+export type Board3DState = {
+  board: (Chessman | null)[][]
+  flipped: boolean
+  myTurn: boolean
+  selected: Square | null
+  legalMoves: Move[]
+  lastPieces: Journey[]
+  trace: Journey[]
+  checked: Square | null
+  focused: Square | null
+  motion: Motion | null
+  movingPieces: Journey[]
+}
+
+type MovingMesh = { mesh: Mesh; start: Vector3; end: Vector3; promotion?: PieceSymbol }
+type Board3DProps = {
+  state: Board3DState
+  onReady: (ready: boolean) => void
+  onPick: (square: Square) => void
+  onFinished: (id: string) => void
+}
+
+const light = new ThreeColor('#dcd0e7')
+const dark = new ThreeColor('#8876a1')
+const gold = new ThreeColor('#f3cb76')
+const normalFrame = new ThreeColor('#493952')
+const duration = 960
+
+function world(square: Square, flipped: boolean) {
+  const col = square.charCodeAt(0) - 97
+  const row = 8 - Number(square[1])
+  return new Vector3(flipped ? 3.5 - col : col - 3.5, 0, flipped ? 3.5 - row : row - 3.5)
+}
+
+function squareAt(row: number, col: number, flipped: boolean): Square {
+  return `${'abcdefgh'[flipped ? 7 - col : col]}${flipped ? row + 1 : 8 - row}` as Square
+}
+
+function plane<G extends BufferGeometry, M extends Material>(geometry: G, material: M, y = 0) {
+  const mesh = new Mesh(geometry, material)
+  mesh.rotation.x = -Math.PI / 2
+  mesh.position.y = y
+  return mesh
+}
+
+function coordinateTexture(flipped: boolean) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1024
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas no disponible.')
+  ctx.font = 'bold 25px system-ui, sans-serif'
+  ctx.textBaseline = 'top'
+  for (let row = 0; row < 8; row++) {
+    ctx.fillStyle = row % 2 ? '#f8f2ff' : '#554363'
+    ctx.textAlign = 'left'
+    ctx.fillText(String(flipped ? row + 1 : 8 - row), 8, row * 128 + 7)
+  }
+  for (let col = 0; col < 8; col++) {
+    ctx.fillStyle = (7 + col) % 2 ? '#f8f2ff' : '#554363'
+    ctx.textAlign = 'right'
+    ctx.fillText('abcdefgh'[flipped ? 7 - col : col], (col + 1) * 128 - 8, 995)
+  }
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  return texture
+}
+
+class ChessScene {
+  private renderer: WebGLRenderer
+  private surface: HTMLDivElement
+  private finish: (id: string) => void
+  private fail: () => void
+  private scene = new Scene()
+  private camera = new OrthographicCamera(-4.5, 4.5, 4.5, -4.5, .1, 50)
+  private raycaster = new Raycaster()
+  private modelGeometry = makePieceGeometries()
+  private pieceMaterial = {
+    w: new MeshStandardMaterial({ color: '#e5cfa8', roughness: .29, metalness: .06 }),
+    b: new MeshStandardMaterial({ color: '#302b37', roughness: .30, metalness: .12 }),
+  }
+  private ghostMaterial = {
+    w: new MeshStandardMaterial({ color: '#f3e5cd', transparent: true, opacity: .33, depthWrite: false, roughness: .5 }),
+    b: new MeshStandardMaterial({ color: '#332944', transparent: true, opacity: .35, depthWrite: false, roughness: .5 }),
+  }
+  private tileGeometry = new PlaneGeometry(1, 1)
+  private tiles: Mesh<PlaneGeometry, MeshStandardMaterial>[] = []
+  private frameMaterial = new MeshStandardMaterial({ color: normalFrame, roughness: .49, metalness: .10 })
+  private frameGeometry = new BoxGeometry(8.42, .34, 8.42)
+  private rimGeometry = new BoxGeometry(8.47, .08, 8.47)
+  private rimMaterial = new MeshStandardMaterial({ color: '#32263c', roughness: .41, metalness: .2 })
+  private labelsGeometry = new PlaneGeometry(8, 8)
+  private labels = [coordinateTexture(false), coordinateTexture(true)]
+  private labelsMaterial = new MeshBasicMaterial({ map: this.labels[0], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })
+  private labelMesh = plane(this.labelsGeometry, this.labelsMaterial, .008)
+  private dotGeometry = new CircleGeometry(.125, 24)
+  private ringGeometry = new RingGeometry(.393, .443, 36)
+  private markerMaterial = new MeshBasicMaterial({ color: '#2c2342', transparent: true, opacity: .65, depthWrite: false })
+  private focusMaterial = new MeshBasicMaterial({ color: '#fff2b0', transparent: true, opacity: .85, depthWrite: false })
+  private arrowGeometry = new BoxGeometry(1, .014, .072)
+  private arrowMaterial = new MeshBasicMaterial({ color: '#574066', transparent: true, opacity: .64, depthWrite: false })
+  private arrowHeadGeometry: ShapeGeometry
+  private pieces = new Group()
+  private overlays = new Group()
+  private moves = new Group()
+  private pickable: Mesh[] = []
+  private moving: MovingMesh[] = []
+  private captured: Mesh | null = null
+  private observer: ResizeObserver
+  private state: Board3DState | null = null
+  private animationStart = 0
+  private animationId: string | null = null
+  private finishedId: string | null = null
+  private raf = 0
+  private disposed = false
+  private failed = false
+  private width = 0
+  private height = 0
+
+  constructor(surface: HTMLDivElement, renderer: WebGLRenderer, finish: (id: string) => void, fail: () => void) {
+    // All rendering is on demand. No game loop runs while the position is static.
+    this.renderer = renderer
+    this.surface = surface
+    this.finish = finish
+    this.fail = fail
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+    renderer.setClearColor(0x000000, 0)
+    renderer.outputColorSpace = SRGBColorSpace
+    renderer.toneMapping = ACESFilmicToneMapping
+    renderer.toneMappingExposure = .96
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = PCFShadowMap
+    renderer.domElement.className = 'chess-3d-canvas'
+    renderer.domElement.setAttribute('aria-hidden', 'true')
+    renderer.domElement.addEventListener('webglcontextlost', this.contextLost)
+    surface.appendChild(renderer.domElement)
+
+    const hemi = new HemisphereLight('#fff2df', '#82779f', 1.1)
+    this.scene.add(hemi, new AmbientLight('#ffffff', .12))
+    const key = new DirectionalLight('#fff0d6', 2.3)
+    key.position.set(-5, 10, 5)
+    key.castShadow = true
+    key.shadow.mapSize.set(1024, 1024)
+    key.shadow.camera.left = -6
+    key.shadow.camera.right = 6
+    key.shadow.camera.top = 6
+    key.shadow.camera.bottom = -6
+    key.shadow.camera.near = .5
+    key.shadow.camera.far = 25
+    key.shadow.normalBias = .018
+    key.shadow.bias = -.00012
+    this.scene.add(key)
+    const fill = new DirectionalLight('#cad8ff', .72)
+    fill.position.set(6, 6, -7)
+    this.scene.add(fill)
+
+    const base = new Mesh(this.frameGeometry, this.frameMaterial)
+    base.position.y = -.20
+    base.receiveShadow = true
+    this.scene.add(base)
+    const rim = new Mesh(this.rimGeometry, this.rimMaterial)
+    rim.position.y = -.38
+    this.scene.add(rim)
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const material = new MeshStandardMaterial({ color: (row + col) % 2 === 0 ? light : dark, roughness: .76 })
+        const tile = plane(this.tileGeometry, material)
+        tile.position.set(col - 3.5, 0, row - 3.5)
+        tile.receiveShadow = true
+        this.tiles.push(tile)
+        this.scene.add(tile)
+      }
+    }
+    const arrow = new Shape()
+    arrow.moveTo(-.15, -.17)
+    arrow.lineTo(.20, 0)
+    arrow.lineTo(-.15, .17)
+    arrow.closePath()
+    this.arrowHeadGeometry = new ShapeGeometry(arrow)
+    this.scene.add(this.labelMesh, this.pieces, this.overlays, this.moves)
+    this.observer = new ResizeObserver(() => this.resize())
+    this.observer.observe(surface)
+    this.resize()
+  }
+
+  private contextLost = (event: Event) => {
+    event.preventDefault()
+    this.handleError()
+  }
+
+  private handleError() {
+    if (this.failed || this.disposed) return
+    this.failed = true
+    cancelAnimationFrame(this.raf)
+    this.raf = 0
+    this.fail()
+  }
+
+  private resize() {
+    if (this.disposed || this.failed) return
+    const width = Math.max(1, this.surface.clientWidth)
+    const height = Math.max(1, this.surface.clientHeight)
+    if (this.width === width && this.height === height) return
+    this.width = width
+    this.height = height
+    this.renderer.setSize(width, height, false)
+    this.requestRender()
+  }
+
+  private createPiece(piece: { color: Color; type: PieceSymbol }, ghost = false) {
+    const mesh = new Mesh(this.modelGeometry[piece.type], ghost ? this.ghostMaterial[piece.color] : this.pieceMaterial[piece.color])
+    mesh.castShadow = !ghost
+    mesh.receiveShadow = !ghost
+    if (piece.type === 'n' && piece.color === 'b') mesh.rotation.y = Math.PI
+    return mesh
+  }
+
+  private addMarker(square: Square, capture: boolean, focused = false) {
+    const mesh = plane(capture || focused ? this.ringGeometry : this.dotGeometry, focused ? this.focusMaterial : this.markerMaterial, .018)
+    mesh.position.copy(world(square, this.state!.flipped))
+    mesh.position.y = .018
+    this.overlays.add(mesh)
+  }
+
+  private addTrace(piece: Journey) {
+    const state = this.state!
+    const start = world(piece.from, state.flipped)
+    const end = world(piece.to, state.flipped)
+    const ghost = this.createPiece(piece, true)
+    ghost.position.copy(start)
+    ghost.renderOrder = 2
+    this.overlays.add(ghost)
+    const direction = end.clone().sub(start)
+    const length = direction.length()
+    if (length < .1) return
+    direction.normalize()
+    const arrow = new Mesh(this.arrowGeometry, this.arrowMaterial)
+    arrow.position.copy(start).addScaledVector(direction, length / 2)
+    arrow.position.y = .027
+    arrow.scale.x = Math.max(.1, length - .70)
+    arrow.rotation.y = -Math.atan2(direction.z, direction.x)
+    this.overlays.add(arrow)
+    const head = plane(this.arrowHeadGeometry, this.arrowMaterial, .03)
+    head.position.copy(end).addScaledVector(direction, -.40)
+    head.position.y = .03
+    head.rotation.z = Math.atan2(-direction.z, direction.x)
+    this.overlays.add(head)
+  }
+
+  update(state: Board3DState) {
+    if (this.disposed || this.failed) return
+    try {
+      this.state = state
+      const id = state.motion?.id ?? null
+      if (id !== this.animationId) {
+        this.animationId = id
+        this.animationStart = performance.now()
+        this.finishedId = null
+      }
+      this.frameMaterial.color.copy(state.myTurn ? new ThreeColor('#21603b') : normalFrame)
+      this.rimMaterial.color.set(state.myTurn ? '#25854d' : '#32263c')
+      this.labelsMaterial.map = this.labels[state.flipped ? 1 : 0]
+      this.pieces.clear()
+      this.overlays.clear()
+      this.moves.clear()
+      this.pickable = []
+      this.moving = []
+      this.captured = null
+      const last = new Set(state.lastPieces.flatMap(move => [move.from, move.to]))
+      const inFlight = new Set(state.movingPieces.map(piece => piece.to))
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const square = squareAt(r, c, state.flipped)
+          const tile = this.tiles[r * 8 + c]
+          tile.userData.square = square
+          tile.material.color.copy((r + c) % 2 === 0 ? light : dark)
+          if (last.has(square)) tile.material.color.lerp(gold, .56)
+          if (state.checked === square) tile.material.color.set('#df8492')
+          if (state.selected === square) tile.material.color.set('#c5a1ef')
+          this.pickable.push(tile)
+          const piece = state.board[r]?.[c]
+          if (!piece || inFlight.has(square)) continue
+          const mesh = this.createPiece(piece)
+          mesh.position.copy(world(square, state.flipped))
+          mesh.userData.square = square
+          this.pieces.add(mesh)
+          this.pickable.push(mesh)
+        }
+      }
+      for (const legal of state.legalMoves) this.addMarker(legal.to, Boolean(legal.captured))
+      if (state.focused) this.addMarker(state.focused, false, true)
+      for (const piece of state.trace) this.addTrace(piece)
+      if (state.motion) {
+        for (const piece of state.movingPieces) {
+          const mesh = this.createPiece(piece)
+          const start = world(piece.from, state.flipped)
+          const end = world(piece.to, state.flipped)
+          mesh.position.copy(start)
+          this.moves.add(mesh)
+          this.moving.push({ mesh, start, end, promotion: piece.promotion })
+        }
+        const move = state.motion.move
+        if (move.captured) {
+          const captureSquare = move.isEnPassant() ? `${move.to[0]}${move.from[1]}` as Square : move.to
+          const mesh = this.createPiece({ type: move.captured, color: move.color === 'w' ? 'b' : 'w' })
+          mesh.position.copy(world(captureSquare, state.flipped))
+          this.moves.add(mesh)
+          this.captured = mesh
+        }
+      }
+      this.requestRender()
+    } catch { this.handleError() }
+  }
+
+  private requestRender() {
+    if (this.raf || this.failed || this.disposed) return
+    this.raf = requestAnimationFrame(this.render)
+  }
+
+  private render = (time: number) => {
+    this.raf = 0
+    if (this.disposed || this.failed) return
+    try {
+      const motion = this.state?.motion
+      const t = motion ? Math.min(1, Math.max(0, (time - this.animationStart) / duration)) : 0
+      const travel = Math.min(1, Math.max(0, (t - .12) / .64))
+      const eased = travel * travel * (3 - 2 * travel)
+      const tilt = motion?.tilt ? Math.sin(Math.PI * t) : 0
+      for (const { mesh, start, end, promotion } of this.moving) {
+        mesh.position.copy(start).lerp(end, eased)
+        mesh.position.y = Math.sin(Math.PI * travel) * .33
+        if (promotion && travel > .93) mesh.geometry = this.modelGeometry[promotion]
+      }
+      if (this.captured) {
+        const scale = 1 - Math.min(1, Math.max(0, (travel - .65) / .35))
+        this.captured.scale.setScalar(Math.max(.001, scale))
+        this.captured.visible = scale > .005
+      }
+      // Slightly angled overhead at rest; lower the camera temporarily on a move.
+      const angle = (37 + 13 * tilt) * Math.PI / 180
+      this.camera.position.set(0, Math.cos(angle) * 13, Math.sin(angle) * 13)
+      this.camera.lookAt(0, .13, 0)
+      const ratio = this.width / this.height
+      const halfWidth = Math.max(4.44, 3.88 * ratio)
+      this.camera.left = -halfWidth
+      this.camera.right = halfWidth
+      this.camera.top = halfWidth / ratio
+      this.camera.bottom = -this.camera.top
+      this.camera.updateProjectionMatrix()
+      this.renderer.render(this.scene, this.camera)
+      if (motion && t < 1) this.requestRender()
+      else if (motion && this.finishedId !== motion.id) {
+        this.finishedId = motion.id
+        this.finish(motion.id)
+      }
+    } catch { this.handleError() }
+  }
+
+  pick(clientX: number, clientY: number): Square | null {
+    if (this.failed || this.disposed || !this.state || this.state.motion) return null
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    this.raycaster.setFromCamera(new Vector2(
+      (clientX - rect.left) / rect.width * 2 - 1,
+      -(clientY - rect.top) / rect.height * 2 + 1,
+    ), this.camera)
+    // The nearest real mesh wins, so tapping a piece's head also selects its own square.
+    const hit = this.raycaster.intersectObjects(this.pickable, false)[0]
+    return (hit?.object.userData.square as Square | undefined) ?? null
+  }
+
+  dispose() {
+    if (this.disposed) return
+    this.disposed = true
+    this.observer.disconnect()
+    cancelAnimationFrame(this.raf)
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.contextLost)
+    for (const tile of this.tiles) tile.material.dispose()
+    for (const geometry of [
+      ...Object.values(this.modelGeometry), this.tileGeometry, this.frameGeometry,
+      this.rimGeometry, this.labelsGeometry, this.dotGeometry, this.ringGeometry,
+      this.arrowGeometry, this.arrowHeadGeometry,
+    ]) geometry.dispose()
+    for (const material of [
+      ...Object.values(this.pieceMaterial), ...Object.values(this.ghostMaterial),
+      this.frameMaterial, this.rimMaterial, this.labelsMaterial, this.markerMaterial,
+      this.focusMaterial, this.arrowMaterial,
+    ]) material.dispose()
+    for (const texture of this.labels) texture.dispose()
+    this.scene.traverse(object => {
+      if (object instanceof DirectionalLight) object.shadow.map?.dispose()
+    })
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
+    this.renderer.domElement.remove()
+  }
+}
+
+export default function Board3D({ state, onReady, onPick, onFinished }: Board3DProps) {
+  const surface = useRef<HTMLDivElement>(null)
+  const scene = useRef<ChessScene | null>(null)
+  const finished = useRef(onFinished)
+
+  useEffect(() => { finished.current = onFinished }, [onFinished])
+  useEffect(() => {
+    if (!surface.current) return
+    let current: ChessScene | null = null
+    let renderer: WebGLRenderer | null = null
+    try {
+      renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+      current = new ChessScene(surface.current, renderer, id => finished.current(id), () => {
+        onReady(false)
+        current?.dispose()
+        scene.current = null
+      })
+      scene.current = current
+      onReady(true)
+    } catch {
+      if (current) current.dispose()
+      else if (renderer) {
+        renderer.dispose()
+        renderer.forceContextLoss()
+        renderer.domElement.remove()
+      }
+      scene.current = null
+      onReady(false)
+    }
+    return () => { current?.dispose(); scene.current = null }
+  }, [onReady])
+  useEffect(() => { scene.current?.update(state) }, [state])
+
+  return <div ref={surface} className="chess-3d-surface" aria-hidden="true" onClick={event => {
+    const square = scene.current?.pick(event.clientX, event.clientY)
+    if (square) onPick(square)
+  }} />
+}

@@ -8,6 +8,8 @@ Pulsa **Crear partida en red** y luego **Compartir partida**. Puedes mandar el e
 
 Para hacer una pausa, pulsa **Guardar partida** o **Salir → Guardar y salir**. Desde la pantalla de inicio, entra en **Partidas guardadas → Continuar** y envía el nuevo enlace a tu rival. Cualquiera de los jugadores puede guardar y retomar la partida; conserva las piezas, los movimientos y el turno. Las partidas se guardan en el navegador de ese dispositivo, no en la nube; el chat no se guarda.
 
+El tablero y las piezas se representan en 3D con WebGL, sombras y animaciones. Si el navegador no admite WebGL, se conserva automáticamente el tablero 2D.
+
 Selecciona una pieza y después una casilla marcada. Con el teclado, usa las flechas para recorrer el tablero y `Enter` para seleccionar.
 
 ## Desarrollo
