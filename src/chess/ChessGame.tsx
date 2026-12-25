@@ -576,7 +576,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
             <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
               <div className={myTurn ? 'chess-board-frame chess-board-frame--my-turn' : 'chess-board-frame'} data-motion={motion && !threeReady ? String(moves.length % 2) : undefined}
-                data-flat-motion={motion && !threeReady && !motion.tilt ? true : undefined}
+                data-flat-motion={motion && !threeReady ? true : undefined}
                 onAnimationEnd={(event) => {
                   if (motion && event.target === event.currentTarget && event.animationName.startsWith('chess-camera-')) finishMotion(motion.id)
                 }}>

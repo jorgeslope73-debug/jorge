@@ -238,7 +238,6 @@ class ChessScene {
     const mesh = new Mesh(this.modelGeometry[piece.type], ghost ? this.ghostMaterial[piece.color] : this.pieceMaterial[piece.color])
     mesh.castShadow = !ghost
     mesh.receiveShadow = !ghost
-    if (piece.type === 'n' && piece.color === 'b') mesh.rotation.y = Math.PI
     if (!ghost) {
       const outline = new Mesh(this.modelGeometry[piece.type], this.outlineMaterial[piece.color])
       outline.name = 'piece-outline'
@@ -357,7 +356,6 @@ class ChessScene {
       const t = motion ? Math.min(1, Math.max(0, (time - this.animationStart) / duration)) : 0
       const travel = Math.min(1, Math.max(0, (t - .12) / .64))
       const eased = travel * travel * (3 - 2 * travel)
-      const tilt = motion?.tilt ? Math.sin(Math.PI * t) : 0
       for (const { mesh, start, end, promotion } of this.moving) {
         mesh.position.copy(start).lerp(end, eased)
         mesh.position.y = Math.sin(Math.PI * travel) * .33
@@ -372,16 +370,18 @@ class ChessScene {
         this.captured.scale.setScalar(Math.max(.001, scale))
         this.captured.visible = scale > .005
       }
-      // Slightly angled overhead at rest; lower the camera temporarily on a move.
-      const angle = (41 + 12 * tilt) * Math.PI / 180
-      this.camera.position.set(0, Math.cos(angle) * 13, Math.sin(angle) * 13)
-      this.camera.lookAt(0, .13, 0)
+      // Fixed true overhead camera. Use equal world units on each axis so every square
+      // stays perfectly square, including during moves and replay.
+      this.camera.position.set(0, 13, 0)
+      this.camera.up.set(0, 0, -1)
+      this.camera.lookAt(0, 0, 0)
       const ratio = this.width / this.height
-      const halfWidth = Math.max(4.44, 3.88 * ratio)
+      const halfHeight = 4.34 / Math.min(1, ratio)
+      const halfWidth = halfHeight * ratio
       this.camera.left = -halfWidth
       this.camera.right = halfWidth
-      this.camera.top = Math.max(3.55, halfWidth / ratio * .92)
-      this.camera.bottom = -this.camera.top
+      this.camera.top = halfHeight
+      this.camera.bottom = -halfHeight
       this.camera.updateProjectionMatrix()
       this.renderer.render(this.scene, this.camera)
       if (motion && t < 1) this.requestRender()

@@ -117,5 +117,25 @@ export function makePieceGeometries(): Record<PieceSymbol, BufferGeometry> {
   rook.scale(1, .90, 1)
   knight.scale(1, 1.01, 1)
   pawn.scale(.84, .82, .84)
-  return { p: pawn, r: rook, n: knight, b: bishop, q: queen, k: king }
+  // Present real, shaded 3D reliefs to the overhead camera. A normal upright
+  // chessman is almost circular from above; this local pose retains the familiar
+  // front silhouette without tilting or distorting the board/cell coordinates.
+  const models: Record<PieceSymbol, BufferGeometry> = { p: pawn, r: rook, n: knight, b: bishop, q: queen, k: king }
+  const heights: Record<PieceSymbol, number> = { p: .69, r: .84, n: .89, b: .87, q: .91, k: .92 }
+  for (const [type, geometry] of Object.entries(models) as [PieceSymbol, BufferGeometry][]) {
+    geometry.rotateX(-72 * Math.PI / 180)
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox!
+    const width = bounds.max.x - bounds.min.x
+    const depth = bounds.max.z - bounds.min.z
+    const scale = Math.min(.81 / width, heights[type] / depth)
+    // Reduce relief depth to keep cast shadows local and preserve a stable footprint.
+    geometry.scale(scale, scale * .53, scale)
+    geometry.computeBoundingBox()
+    const posed = geometry.boundingBox!
+    geometry.translate(-(posed.min.x + posed.max.x) / 2, .015 - posed.min.y, -(posed.min.z + posed.max.z) / 2)
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+  }
+  return models
 }

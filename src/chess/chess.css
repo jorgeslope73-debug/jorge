@@ -174,7 +174,7 @@ button { font: inherit; }
 /* WebGL draws the real board and pieces; the original buttons remain in the
    accessibility tree for keyboard operation and as a complete 2D fallback. */
 .chess-board--3d {
-  aspect-ratio: 1.16;
+  aspect-ratio: 1;
   background: #211a2c;
 }
 .chess-board--3d .chess-board-row {
