@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
@@ -11,10 +11,18 @@ import type { MatchMode, MatchState } from './matchState'
 import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
 import type { SavedGame } from './savedGames'
 import MatchChat from './MatchChat'
+import type { Board3DProps } from './Board3D'
 import './chess.css'
 
-// Keep the game playable even on devices without WebGL 2 or if the 3D chunk fails to load.
-const Board3D = lazy(() => import('./Board3D').catch(() => ({ default: () => <></> })))
+// Begin downloading the 3D engine immediately, in parallel with the connection.
+// A failed module (or unavailable WebGL) explicitly enables the classic fallback.
+function Board3DUnavailable({ onReady }: Board3DProps) {
+  useEffect(() => { onReady(false) }, [onReady])
+  return <></>
+}
+const board3DModule = import('./Board3D').catch(() => ({ default: Board3DUnavailable }))
+const Board3D = lazy(() => board3DModule)
+type BoardDisplay = 'loading' | '3d' | '2d'
 
 const emptyMoves: string[] = []
 const pieceNames = { k: 'rey', q: 'dama', r: 'torre', b: 'alfil', n: 'caballo', p: 'peón' }
@@ -417,7 +425,11 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const [selected, setSelected] = useState<Square | null>(null)
   const [focusedSquare, setFocusedSquare] = useState<Square>(playerColor === 'b' ? 'e7' : 'e2')
   const [keyboardFocus, setKeyboardFocus] = useState(false)
-  const [threeReady, setThreeReady] = useState(false)
+  const [boardDisplay, setBoardDisplay] = useState<BoardDisplay>('loading')
+  const threeReady = boardDisplay === '3d'
+  const threeLoading = boardDisplay === 'loading'
+  const flatReady = boardDisplay === '2d'
+  const handleThreeReady = useCallback((ready: boolean) => { setBoardDisplay(ready ? '3d' : '2d') }, [])
   const flipped = playerColor === 'b'
   const [saveFeedback, setSaveFeedback] = useState<{ key: string; ok: boolean; text: string } | null>(null)
   const [motionEnabled] = useState(savedMotionPreference)
@@ -450,7 +462,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const showTrace = Boolean(lastMove && !motion && !selected && (lastMove.color !== playerColor || tracedMove === lastMoveKey))
   const replayDisabled = Boolean(motion || online?.state.pending)
   const myTurn = connected && !over && !online.state.pending && playerColor === turn
-  const canPlay = myTurn && !motion
+  const canPlay = myTurn && !motion && !threeLoading
   const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
   const checkedSquare = inCheck ? board.flat().find(piece => piece?.type === 'k' && piece.color === turn)?.square ?? null : null
   const opponent = turn === 'w' ? 'b' : 'w'
@@ -575,12 +587,12 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
           <section aria-label="Partida de ajedrez" className="chess-play">
             <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
-              <div className={myTurn ? 'chess-board-frame chess-board-frame--my-turn' : 'chess-board-frame'} data-motion={motion && !threeReady ? String(moves.length % 2) : undefined}
-                data-flat-motion={motion && !threeReady ? true : undefined}
+              <div className={myTurn ? 'chess-board-frame chess-board-frame--my-turn' : 'chess-board-frame'} data-motion={motion && flatReady ? String(moves.length % 2) : undefined}
+                data-flat-motion={motion && flatReady ? true : undefined}
                 onAnimationEnd={(event) => {
                   if (motion && event.target === event.currentTarget && event.animationName.startsWith('chess-camera-')) finishMotion(motion.id)
                 }}>
-                <div className={threeReady ? 'chess-board chess-board--3d' : 'chess-board'} role="grid" aria-label="Tablero de ajedrez" ref={boardRef}
+                <div className={`chess-board${threeReady ? ' chess-board--3d' : threeLoading ? ' chess-board--loading' : ''}`} role="grid" aria-label="Tablero de ajedrez" aria-busy={threeLoading || undefined} ref={boardRef}
                   onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false)
                   }}>
@@ -610,7 +622,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                                 aria-label={destination ? `${label}, movimiento legal` : label}
                                 aria-pressed={active && canPlay}
                                 aria-disabled={!canPlay || undefined}
-                                tabIndex={square === focusedSquare ? 0 : -1}
+                                tabIndex={!threeLoading && square === focusedSquare ? 0 : -1}
                                 onFocus={(event) => {
                                   setFocusedSquare(square)
                                   setKeyboardFocus(event.currentTarget.matches(':focus-visible'))
@@ -629,14 +641,18 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                       </div>
                     )
                   })}
-                  {!threeReady && showTrace && <LastMoveTrace pieces={lastPieces} flipped={flipped} />}
-                  {!threeReady && motion && <MoveLayer key={motion.id} move={motion.move} pieces={movingPieces} flipped={flipped} />}
+                  {flatReady && showTrace && <LastMoveTrace pieces={lastPieces} flipped={flipped} />}
+                  {flatReady && motion && <MoveLayer key={motion.id} move={motion.move} pieces={movingPieces} flipped={flipped} />}
+                  {threeLoading && <div className="chess-board-loading" role="status">
+                    <span className="chess-board-loading-spinner" aria-hidden="true" />
+                    <span>Preparando tablero 3D…</span>
+                  </div>}
                   <Suspense fallback={null}>
                     <Board3D state={{
                       board, flipped, myTurn, selected: canPlay ? selected : null, legalMoves, lastPieces,
                       trace: showTrace ? lastPieces : [], checked: checkedSquare,
                       focused: keyboardFocus ? focusedSquare : null, motion, movingPieces,
-                    }} onReady={setThreeReady} onPick={choose3DSquare} onFinished={finishMotion} />
+                    }} onReady={handleThreeReady} onPick={choose3DSquare} onFinished={finishMotion} />
                   </Suspense>
                 </div>
               </div>

@@ -28,7 +28,7 @@ export type Board3DState = {
 }
 
 type MovingMesh = { mesh: Mesh; start: Vector3; end: Vector3; promotion?: PieceSymbol }
-type Board3DProps = {
+export type Board3DProps = {
   state: Board3DState
   onReady: (ready: boolean) => void
   onPick: (square: Square) => void
@@ -93,6 +93,7 @@ class ChessScene {
   private renderer: WebGLRenderer
   private surface: HTMLDivElement
   private finish: (id: string) => void
+  private ready: () => void
   private fail: () => void
   private scene = new Scene()
   private camera = new OrthographicCamera(-4.5, 4.5, 4.5, -4.5, .1, 50)
@@ -138,14 +139,16 @@ class ChessScene {
   private raf = 0
   private disposed = false
   private failed = false
+  private firstFrame = false
   private width = 0
   private height = 0
 
-  constructor(surface: HTMLDivElement, renderer: WebGLRenderer, finish: (id: string) => void, fail: () => void) {
+  constructor(surface: HTMLDivElement, renderer: WebGLRenderer, finish: (id: string) => void, ready: () => void, fail: () => void) {
     // All rendering is on demand. No game loop runs while the position is static.
     this.renderer = renderer
     this.surface = surface
     this.finish = finish
+    this.ready = ready
     this.fail = fail
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setClearColor(0x000000, 0)
@@ -350,9 +353,9 @@ class ChessScene {
 
   private render = (time: number) => {
     this.raf = 0
-    if (this.disposed || this.failed) return
+    if (this.disposed || this.failed || !this.state) return
     try {
-      const motion = this.state?.motion
+      const motion = this.state.motion
       const t = motion ? Math.min(1, Math.max(0, (time - this.animationStart) / duration)) : 0
       const travel = Math.min(1, Math.max(0, (t - .12) / .64))
       const eased = travel * travel * (3 - 2 * travel)
@@ -384,6 +387,12 @@ class ChessScene {
       this.camera.bottom = -halfHeight
       this.camera.updateProjectionMatrix()
       this.renderer.render(this.scene, this.camera)
+      // A context alone is not enough: reveal the board only after the actual
+      // position has been rendered successfully into its canvas.
+      if (!this.firstFrame) {
+        this.firstFrame = true
+        this.ready()
+      }
       if (motion && t < 1) this.requestRender()
       else if (motion && this.finishedId !== motion.id) {
         this.finishedId = motion.id
@@ -444,13 +453,12 @@ export default function Board3D({ state, onReady, onPick, onFinished }: Board3DP
     let renderer: WebGLRenderer | null = null
     try {
       renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-      current = new ChessScene(surface.current, renderer, id => finished.current(id), () => {
+      current = new ChessScene(surface.current, renderer, id => finished.current(id), () => onReady(true), () => {
         onReady(false)
         current?.dispose()
         scene.current = null
       })
       scene.current = current
-      onReady(true)
     } catch {
       if (current) current.dispose()
       else if (renderer) {
