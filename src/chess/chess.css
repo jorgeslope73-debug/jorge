@@ -125,6 +125,7 @@ button { font: inherit; }
 .chess-square[data-check] { background: #db818e; color: #442032; }
 .chess-square[aria-pressed='true'] { box-shadow: inset 0 0 0 4px #573175; background: #c5a1ef; color: #3a2250; }
 .chess-square:focus-visible { z-index: 1; outline: 3px solid #fff9dc; outline-offset: -5px; }
+.chess-square[aria-disabled='true'] { cursor: default; }
 
 .chess-rank,
 .chess-file {
@@ -194,6 +195,9 @@ button { font: inherit; }
 .chess-status-piece .chess-piece { font-size: 1.8rem; }
 .chess-status h2 { font-size: 1.04rem; font-weight: 720; }
 .chess-status p { margin-top: 2px; color: var(--chess-muted); font-size: 0.81rem; }
+
+.chess-panel--online { grid-template-rows: auto auto minmax(110px, 1fr) auto; }
+.chess-network-status { padding: 10px 19px; border-bottom: 1px solid var(--chess-border); color: var(--chess-accent); font-size: 0.8rem; }
 
 .chess-history { min-width: 0; padding: 16px 17px 18px; }
 .chess-history h2 { margin: 0 3px 12px; font-size: 0.94rem; font-weight: 680; }
@@ -272,6 +276,8 @@ button { font: inherit; }
 
 .chess-dialog h2 { font-size: 1.12rem; }
 .chess-dialog p { color: var(--chess-muted); font-size: 0.88rem; }
+.chess-invitation { width: 100%; padding: 9px; border: 1px solid var(--chess-border); border-radius: 6px; background: #18151f; color: var(--chess-ink); font: inherit; font-size: 0.82rem; }
+.chess-invitation:focus-visible { outline: 2px solid var(--chess-accent); outline-offset: 2px; }
 .chess-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; }
 .chess-promotion-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .chess-promotion-options button { flex-direction: column; padding-inline: 2px; text-transform: capitalize; }
@@ -287,6 +293,7 @@ button { font: inherit; }
   .chess-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .chess-main { max-width: 620px; }
   .chess-panel { min-height: 0; margin-top: 0; grid-template-rows: auto minmax(100px, 1fr) auto; }
+  .chess-panel--online { grid-template-rows: auto auto minmax(100px, 1fr) auto; }
 }
 
 @media (max-width: 480px) {

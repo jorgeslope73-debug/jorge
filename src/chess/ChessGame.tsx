@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
-import { ArrowDownUp, ChevronRight, RotateCcw, Undo2 } from 'lucide-react'
+import { ArrowDownUp, ChevronRight, Link2, RotateCcw, Undo2, Users } from 'lucide-react'
 import * as Dialog from '@radix-ui/react-dialog'
+import type { MatchMode, MatchState, OnlineMatch } from './onlineMatch'
 import './chess.css'
 
 const storageKey = 'jorge:ajedrez:partida:v1'
@@ -15,7 +16,17 @@ const directions = {
   ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
 }
 
-type GameDialog = { type: 'reset' } | { type: 'promotion'; moves: Move[] }
+type GameDialog = { type: 'reset' | 'share' | 'leave' } | { type: 'promotion'; moves: Move[] }
+
+type OnlineBoard = {
+  mode: MatchMode
+  state: MatchState
+  play: (move: Move) => void
+  retry: () => void
+  leave: () => void
+}
+
+const connecting: MatchState = { status: 'connecting', room: null, moves: [], pending: false, message: '' }
 
 function replay(moves: string[]) {
   const game = new Chess()
@@ -75,11 +86,97 @@ function Player({ color, active, moves }: { color: Color; active: boolean; moves
   )
 }
 
+function connectionText({ mode, state }: OnlineBoard) {
+  if (state.message) return state.message
+  switch (state.status) {
+    case 'connecting': return mode.role === 'host' ? 'Creando partida…' : 'Conectando con el anfitrión…'
+    case 'waiting': return 'Esperando al invitado. Comparte el enlace y mantén abierta esta pestaña.'
+    case 'ready': return state.pending ? 'Confirmando jugada…' : mode.role === 'host' ? 'Conectado · Juegas con blancas' : 'Conectado · Juegas con negras'
+    case 'disconnected': return mode.role === 'host' ? 'El invitado se ha desconectado. Puede volver a entrar con el mismo enlace.' : 'Se perdió la conexión con el anfitrión.'
+    case 'error': return 'La conexión en red no está disponible.'
+  }
+}
+
+function ShareLink({ room }: { room: string }) {
+  const [feedback, setFeedback] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const url = new URL(window.location.pathname, window.location.origin)
+  url.searchParams.set('partida', room)
+  const link = url.href
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link)
+      setFeedback('Enlace copiado.')
+    } catch {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+      setFeedback('Copia el enlace seleccionado para compartirlo.')
+    }
+  }
+
+  return (
+    <>
+      <Dialog.Title>Compartir partida</Dialog.Title>
+      <Dialog.Description>Envía este enlace a tu rival. Mantén abierta esta pestaña para que pueda jugar.</Dialog.Description>
+      <input className="chess-invitation" aria-label="Enlace de invitación" ref={inputRef} value={link} readOnly onFocus={(event) => event.currentTarget.select()} />
+      {feedback && <p role="status">{feedback}</p>}
+      <div className="chess-dialog-actions">
+        <Dialog.Close className="chess-control">Cerrar</Dialog.Close>
+        <button type="button" className="chess-control chess-control--primary" onClick={copy}><Link2 size={17} aria-hidden="true" /> Copiar enlace</button>
+      </div>
+    </>
+  )
+}
+
+function NetworkGame({ mode, leave }: { mode: MatchMode; leave: () => void }) {
+  const [state, setState] = useState(connecting)
+  const [attempt, setAttempt] = useState(0)
+  const session = useRef<OnlineMatch | null>(null)
+
+  useEffect(() => {
+    let disposed = false
+    void import('./onlineMatch').then(({ OnlineMatch }) => {
+      if (!disposed) session.current = new OnlineMatch(mode, setState)
+    }).catch(() => {
+      if (!disposed) setState({ ...connecting, status: 'error', message: 'No se pudo iniciar WebRTC. Vuelve a intentarlo.' })
+    })
+    return () => {
+      disposed = true
+      session.current?.close()
+      session.current = null
+    }
+  }, [mode, attempt])
+
+  return <Board online={{
+    mode, state, leave,
+    play: (move) => session.current?.play(move),
+    retry: () => { setState(connecting); setAttempt((current) => current + 1) },
+  }} />
+}
+
 export default function ChessGame() {
-  const [moves, setMoves] = useState(loadMoves)
+  const [mode, setMode] = useState<MatchMode | null>(() => {
+    const room = new URLSearchParams(window.location.search).get('partida')
+    return room === null ? null : { role: 'guest', room }
+  })
+
+  function leave() {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('partida')
+    window.history.replaceState(null, '', url)
+    setMode(null)
+  }
+
+  return mode ? <NetworkGame mode={mode} leave={leave} /> : <Board createRoom={() => setMode({ role: 'host' })} />
+}
+
+function Board({ online, createRoom }: { online?: OnlineBoard; createRoom?: () => void }) {
+  const [localMoves, setLocalMoves] = useState(loadMoves)
+  const moves = online?.state.moves ?? localMoves
   const [selected, setSelected] = useState<Square | null>(null)
-  const [focusedSquare, setFocusedSquare] = useState<Square>('e2')
-  const [flipped, setFlipped] = useState(false)
+  const [focusedSquare, setFocusedSquare] = useState<Square>(online?.mode.role === 'guest' ? 'e7' : 'e2')
+  const [flipped, setFlipped] = useState(online?.mode.role === 'guest')
   const [dialog, setDialog] = useState<GameDialog | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const historyRef = useRef<HTMLDivElement>(null)
@@ -88,12 +185,15 @@ export default function ChessGame() {
   const game = useMemo(() => replay(moves), [moves])
   const history = game.history({ verbose: true })
   const lastMove = history.at(-1)
+  const isOnline = Boolean(online)
   const rows = game.board()
   const board = flipped ? rows.reverse().map((row) => row.reverse()) : rows
-  const legalMoves = selected ? game.moves({ square: selected, verbose: true }) : []
   const over = game.isGameOver()
   const inCheck = game.inCheck()
   const turn = game.turn()
+  const playerColor = online?.mode.role === 'host' ? 'w' : 'b'
+  const canPlay = !over && (!online || online.state.status === 'ready' && !online.state.pending && playerColor === turn)
+  const legalMoves = selected && canPlay ? game.moves({ square: selected, verbose: true }) : []
   const opponent = turn === 'w' ? 'b' : 'w'
   const statusColor = game.isCheckmate() ? opponent : turn
   const status = gameStatus(game, moves.length > 0)
@@ -102,20 +202,26 @@ export default function ChessGame() {
   const bottomColor = flipped ? 'b' : 'w'
 
   useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(moves)) } catch { /* Storage is optional. */ }
+    if (isOnline) return
+    try { localStorage.setItem(storageKey, JSON.stringify(localMoves)) } catch { /* Storage is optional. */ }
+  }, [isOnline, localMoves])
+
+  useEffect(() => {
     const panel = historyRef.current
     if (panel) panel.scrollTop = panel.scrollHeight
   }, [moves])
 
   function play(move: Move) {
-    setMoves((current) => [...current, move.san])
+    if (!canPlay) return
+    if (online) online.play(move)
+    else setLocalMoves((current) => [...current, move.san])
     setSelected(null)
     setDialog(null)
   }
 
   function chooseSquare(square: Square, button: HTMLButtonElement) {
     setFocusedSquare(square)
-    if (over) return
+    if (!canPlay) return
 
     const options = legalMoves.filter((move) => move.to === square)
     if (options.length > 1) {
@@ -153,15 +259,20 @@ export default function ChessGame() {
   }
 
   function undo() {
-    setMoves((current) => current.slice(0, -1))
+    setLocalMoves((current) => current.slice(0, -1))
     setSelected(null)
   }
 
   function reset() {
-    setMoves([])
+    setLocalMoves([])
     setSelected(null)
     setFocusedSquare('e2')
     setDialog(null)
+  }
+
+  function showDialog(type: 'share' | 'leave' | 'reset', button: HTMLButtonElement) {
+    dialogTrigger.current = button
+    setDialog({ type })
   }
 
   return (
@@ -169,7 +280,7 @@ export default function ChessGame() {
       <main className="chess-main">
         <div className="chess-heading">
           <h1>Ajedrez</h1>
-          <p>Dos jugadores en el mismo dispositivo</p>
+          <p>{online ? 'Partida en red' : 'Dos jugadores en el mismo dispositivo'}</p>
         </div>
 
         <div className="chess-layout">
@@ -200,7 +311,8 @@ export default function ChessGame() {
                               data-last={last || undefined}
                               data-check={checked || undefined}
                               aria-label={destination ? `${label}, movimiento legal` : label}
-                              aria-pressed={active}
+                              aria-pressed={active && canPlay}
+                              aria-disabled={!canPlay || undefined}
                               tabIndex={square === focusedSquare ? 0 : -1}
                               onFocus={() => setFocusedSquare(square)}
                               onClick={(event) => chooseSquare(square, event.currentTarget)}
@@ -219,10 +331,11 @@ export default function ChessGame() {
                 })}
               </div>
             </div>
+
             <Player color={bottomColor} active={!over && turn === bottomColor} moves={history} />
           </section>
 
-          <aside className="chess-panel" aria-label="Estado y controles de la partida">
+          <aside className={online ? 'chess-panel chess-panel--online' : 'chess-panel'} aria-label="Estado y controles de la partida">
             <div className="chess-status" role="status">
               <span className="chess-status-piece"><Piece color={statusColor} type="n" /></span>
               <div>
@@ -230,6 +343,8 @@ export default function ChessGame() {
                 <p>{status.detail}</p>
               </div>
             </div>
+
+            {online && <p className="chess-network-status" role="status">{connectionText(online)}</p>}
 
             <section className="chess-history" aria-labelledby="chess-history-title">
               <h2 id="chess-history-title">Movimientos</h2>
@@ -254,24 +369,29 @@ export default function ChessGame() {
             </section>
 
             <div className="chess-controls">
-              <div className="chess-secondary-controls">
-                <button type="button" className="chess-control" onClick={undo} disabled={moves.length === 0}><Undo2 size={17} aria-hidden="true" /> Deshacer</button>
-                <button type="button" className="chess-control" onClick={() => setFlipped((current) => !current)}><ArrowDownUp size={16} aria-hidden="true" /> Girar</button>
-              </div>
-              <button
-                type="button"
-                className="chess-control chess-control--primary"
-                onClick={(event) => {
-                  if (moves.length === 0) {
-                    reset()
-                    return
-                  }
-                  dialogTrigger.current = event.currentTarget
-                  setDialog({ type: 'reset' })
-                }}
-              >
-                <RotateCcw size={17} aria-hidden="true" /> Nueva partida <ChevronRight className="chess-control-arrow" size={17} aria-hidden="true" />
-              </button>
+              {online ? (
+                <>
+                  {online.mode.role === 'host' && online.state.room && (
+                    <button type="button" className="chess-control chess-control--primary" onClick={(event) => showDialog('share', event.currentTarget)}><Link2 size={17} aria-hidden="true" /> Compartir partida</button>
+                  )}
+                  {(online.state.status === 'error' && !online.state.room || online.mode.role === 'guest' && online.state.status === 'disconnected') && (
+                    <button type="button" className="chess-control" onClick={online.retry}><RotateCcw size={17} aria-hidden="true" /> Reintentar conexión</button>
+                  )}
+                  <div className="chess-secondary-controls">
+                    <button type="button" className="chess-control" onClick={() => setFlipped((current) => !current)}><ArrowDownUp size={16} aria-hidden="true" /> Girar</button>
+                    <button type="button" className="chess-control" onClick={(event) => showDialog('leave', event.currentTarget)}>Salir</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="chess-secondary-controls">
+                    <button type="button" className="chess-control" onClick={undo} disabled={moves.length === 0}><Undo2 size={17} aria-hidden="true" /> Deshacer</button>
+                    <button type="button" className="chess-control" onClick={() => setFlipped((current) => !current)}><ArrowDownUp size={16} aria-hidden="true" /> Girar</button>
+                  </div>
+                  <button type="button" className="chess-control" onClick={(event) => moves.length ? showDialog('reset', event.currentTarget) : reset()}><RotateCcw size={17} aria-hidden="true" /> Nueva partida</button>
+                  <button type="button" className="chess-control chess-control--primary" onClick={createRoom}><Users size={17} aria-hidden="true" /> Crear partida en red <ChevronRight className="chess-control-arrow" size={17} aria-hidden="true" /></button>
+                </>
+              )}
             </div>
           </aside>
         </div>
@@ -300,6 +420,17 @@ export default function ChessGame() {
                   ))}
                 </div>
                 <Dialog.Close className="chess-control">Cancelar</Dialog.Close>
+              </>
+            ) : dialog?.type === 'share' && online?.state.room ? (
+              <ShareLink room={online.state.room} />
+            ) : dialog?.type === 'leave' && online ? (
+              <>
+                <Dialog.Title>Salir de la partida en red</Dialog.Title>
+                <Dialog.Description>{online.mode.role === 'host' ? 'Tu rival se desconectará y este enlace dejará de funcionar.' : 'Puedes volver a conectarte con el enlace mientras el anfitrión mantenga abierta la partida.'}</Dialog.Description>
+                <div className="chess-dialog-actions">
+                  <Dialog.Close className="chess-control">Cancelar</Dialog.Close>
+                  <button type="button" className="chess-control chess-control--primary" onClick={online.leave}>Salir de la partida</button>
+                </div>
               </>
             ) : dialog?.type === 'reset' && (
               <>

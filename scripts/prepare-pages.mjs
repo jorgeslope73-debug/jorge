@@ -10,7 +10,7 @@ for (const name of assets) {
 await copyFile(local('dist/index.html'), local('index.html'))
 
 for (const name of await readdir(local('assets/'))) {
-  if (/^index-[\w-]+\.(?:css|js)$/.test(name) && !assets.includes(name)) {
+  if (/^[\w-]+-[\w-]+\.(?:css|js)$/.test(name) && !assets.includes(name)) {
     await unlink(local('assets/' + name))
   }
 }
