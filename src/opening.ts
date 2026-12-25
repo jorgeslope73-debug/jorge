@@ -1,6 +1,5 @@
 // A short filtered air sweep and a low, decaying impact. No audio download.
-function sweep(audio: AudioContext) {
-  const t = audio.currentTime
+function sweep(audio: AudioContext, t: number) {
   const buffer = audio.createBuffer(1, audio.sampleRate, audio.sampleRate)
   const data = buffer.getChannelData(0)
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
@@ -80,30 +79,60 @@ export function opening(start: () => void) {
   canvas.setAttribute('aria-label', 'CHESS')
   canvas.setAttribute('role', 'img')
   document.body.append(canvas)
+  const cue = 2.08
+  const burstEnd = 2.48
+  const hint = document.createElement('button')
+  hint.type = 'button'
+  hint.textContent = 'Activar sonido'
+  hint.style.cssText = 'position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:10000;padding:10px 18px;border:1px solid #ffb75880;border-radius:24px;background:#100d19;color:#ffe1b6;font:14px system-ui'
+  hint.hidden = true
+  document.body.append(hint)
   let audio: AudioContext | undefined
+  let begin: number | undefined
+  let done = false
+  let scheduled = false
+
+  function syncAudio() {
+    if (done || scheduled || !audio || begin === undefined) return
+    const elapsed = (performance.now() - begin) / 1000
+    // Allow a late tap during the burst, never over the camera flight.
+    hint.hidden = audio.state === 'running' || elapsed >= burstEnd
+    if (audio.state !== 'running' || elapsed >= burstEnd) return
+    scheduled = true
+    try { sweep(audio, audio.currentTime + Math.max(0, cue - elapsed)) }
+    catch { /* Continue the reveal silently. */ }
+  }
+
   function unlock() {
+    if (done || scheduled || (begin !== undefined && performance.now() - begin >= burstEnd * 1000)) return
     try {
-      audio ??= new AudioContext()
-      if (audio.state !== 'running') void audio.resume().catch(() => {})
+      if (!audio) {
+        const Audio = window.AudioContext ??
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (!Audio) return
+        audio = new Audio()
+        audio.onstatechange = syncAudio
+      }
+      // Call resume directly in the gesture handler, including on iOS.
+      if (audio.state !== 'running') void audio.resume().then(syncAudio).catch(() => {})
+      syncAudio()
     } catch { /* Audio is optional. */ }
   }
   unlock()
-  window.addEventListener('pointerdown', unlock)
-  window.addEventListener('keyup', unlock)
-  let done = false
+  const gestures = ['pointerdown', 'touchend', 'click', 'keydown'] as const
+  for (const event of gestures) window.addEventListener(event, unlock)
   let king: ReturnType<typeof import('./king').openingKing> | undefined
   let revealed = -1
   void import('./king').then(({ openingKing }) => {
     if (!done) king = openingKing()
   }).catch(() => { /* Keep the title and particles on devices without WebGL. */ })
-  let sounded = false
-  let begin = 0
   function finish() {
     if (done) return
     done = true
     window.clearTimeout(backup)
-    window.removeEventListener('pointerdown', unlock)
-    window.removeEventListener('keyup', unlock)
+    for (const event of gestures) window.removeEventListener(event, unlock)
+    hint.remove()
+    if (audio) audio.onstatechange = null
     canvas.remove()
     king?.dispose()
     if (audio) void audio.close().catch(() => {})
@@ -112,13 +141,10 @@ export function opening(start: () => void) {
   const backup = window.setTimeout(finish, 4700)
   function draw(now: number) {
     if (done || !ctx) return
-    if (!begin) begin = now
+    begin ??= now
     const t = (now - begin) / 1000
     if (t >= 3.25) return finish()
-    if (t >= 2.08 && t < 2.4 && !sounded && audio?.state === 'running') {
-      sounded = true
-      try { sweep(audio) } catch { /* Continue the reveal silently. */ }
-    }
+    syncAudio()
     const ratio = Math.min(2, devicePixelRatio)
     const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio)
     if (canvas.width !== w || canvas.height !== h) {
@@ -131,7 +157,7 @@ export function opening(start: () => void) {
     const lift = king ? 212 : 0
     if (king) {
       if (revealed < 0) revealed = t
-      const opacity = ease((t - revealed) / .48) * (1 - ease((t - 2.08) / .58))
+      const opacity = ease((t - revealed) / .48) * (1 - ease((t - cue) / .58))
       if (opacity > 0) {
         ctx.globalAlpha = opacity
         const glow = ctx.createRadialGradient(0, -102, 0, 0, -102, 265)
@@ -150,8 +176,8 @@ export function opening(start: () => void) {
     }
     ctx.translate(0, lift)
     ctx.globalCompositeOperation = 'lighter'
-    const fade = ease(t / .35) * (1 - ease((t - 2.48) / .64))
-    const solid = ease((t - 1.12) / .34) * (1 - ease((t - 2.08) / .22))
+    const fade = ease(t / .35) * (1 - ease((t - burstEnd) / .64))
+    const solid = ease((t - 1.12) / .34) * (1 - ease((t - cue) / .22))
     ctx.fillStyle = '#ffb758'
     if (solid < 1) for (const p of dust) {
       const incoming = 1 - ease((t - p.seed * .49) / .96)
