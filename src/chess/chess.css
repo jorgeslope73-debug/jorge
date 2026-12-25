@@ -372,8 +372,6 @@ button { font: inherit; }
 
 .chess-panel {
   display: grid;
-  grid-template-rows: auto minmax(150px, 1fr) auto;
-  min-height: 435px;
   margin-top: 51px;
   overflow: hidden;
   border: 1px solid var(--chess-border);
@@ -396,8 +394,6 @@ button { font: inherit; }
 .chess-status h2 { font-size: 1.04rem; font-weight: 720; }
 .chess-status p { margin-top: 2px; color: var(--chess-muted); font-size: 0.81rem; }
 
-.chess-panel--online { grid-template-rows: auto auto minmax(110px, 1fr) auto; }
-.chess-panel--lobby { min-height: 0; grid-template-rows: auto auto; }
 .chess-network-status { padding: 10px 19px; border-bottom: 1px solid var(--chess-border); color: var(--chess-accent); font-size: 0.8rem; }
 
 .chess-chat {
@@ -442,23 +438,10 @@ button { font: inherit; }
 .chess-chat-form input::placeholder { color: var(--chess-muted); }
 .chess-chat-form .chess-control { min-height: 36px; }
 
-.chess-history { min-width: 0; padding: 16px 17px 18px; }
-.chess-history h2 { margin: 0 3px 12px; font-size: 0.94rem; font-weight: 680; }
-.chess-history-scroll { max-height: 205px; overflow-y: auto; scrollbar-color: #67587c #221e2d; }
-.chess-history-empty { padding: 14px 3px; color: var(--chess-muted); font-size: 0.83rem; }
-.chess-history table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.81rem; }
-.chess-history th, .chess-history td { padding: 6px 9px; }
-.chess-history thead { color: var(--chess-muted); }
-.chess-history thead th { position: sticky; top: 0; background: var(--chess-panel); font-size: 0.75rem; font-weight: 600; }
-.chess-history tbody th { width: 18%; color: var(--chess-muted); font-weight: 500; }
-.chess-history tbody td { width: 41%; font-variant-numeric: tabular-nums; }
-.chess-history tbody tr:nth-child(odd) { background: #2c2639; }
-
 .chess-controls {
   display: grid;
   gap: 9px;
   padding: 15px 17px 17px;
-  border-top: 1px solid var(--chess-border);
 }
 
 .chess-control {
@@ -611,9 +594,7 @@ button { font: inherit; }
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .chess-panel { min-height: 0; margin-top: 0; grid-template-rows: auto minmax(100px, 1fr) auto; }
-  .chess-panel--online { grid-template-rows: auto auto minmax(100px, 1fr) auto; }
-  .chess-panel--has-feedback { grid-template-rows: auto minmax(100px, 1fr) auto; }
+  .chess-panel { margin-top: 0; }
   .chess-panel--has-feedback .chess-status { display: none; }
   .chess-board-feedback {
     display: grid;

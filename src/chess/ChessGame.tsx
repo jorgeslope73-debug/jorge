@@ -16,7 +16,6 @@ import './chess.css'
 const emptyMoves: string[] = []
 const pieceNames = { k: 'rey', q: 'dama', r: 'torre', b: 'alfil', n: 'caballo', p: 'peón' }
 const colorNames = { w: 'Blancas', b: 'Negras' }
-const spanishNotation: Record<string, string> = { K: 'R', Q: 'D', R: 'T', B: 'A', N: 'C' }
 const directions = {
   ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
 }
@@ -169,10 +168,6 @@ function MoveLayer({ move, pieces, flipped }: { move: Move; pieces: TravellingPi
       ))}
     </div>
   )
-}
-
-function moveLabel(move: Move) {
-  return move.san.replace(/[KQRBN]/g, (piece) => spanishNotation[piece])
 }
 
 type StatusTone = 'normal' | 'check' | 'win' | 'loss' | 'draw'
@@ -425,7 +420,6 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const [dialog, setDialog] = useState<GameDialog | null>(shareOnCreate ? { type: 'share' } : null)
   const [dismissedResult, setDismissedResult] = useState<{ round: number; rivalReady: boolean } | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
-  const historyRef = useRef<HTMLDivElement>(null)
   const dialogTrigger = useRef<HTMLElement | null>(null)
   const mobileShareRef = useRef<HTMLButtonElement>(null)
   const desktopShareRef = useRef<HTMLButtonElement>(null)
@@ -474,11 +468,6 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
     myReady ? 'Esperando a que tu rival acepte…' :
     rivalReady ? 'Tu rival quiere repetir. ¿Aceptas la revancha?' :
     '¿Quieres repetir la partida o cerrarla?'
-
-  useEffect(() => {
-    const panel = historyRef.current
-    if (panel) panel.scrollTop = panel.scrollHeight
-  }, [moves])
 
   function showLastMove() {
     if (!lastMove || replayDisabled) return
@@ -652,28 +641,6 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
             </div>
 
             {online && <p className="chess-network-status" role="status">{connectionText(online)}</p>}
-
-            {online && <section className="chess-history" aria-labelledby="chess-history-title">
-              <h2 id="chess-history-title">Movimientos</h2>
-              <div className="chess-history-scroll" ref={historyRef}>
-                {history.length === 0 ? (
-                  <p className="chess-history-empty">Aún no hay movimientos.</p>
-                ) : (
-                  <table>
-                    <thead><tr><th scope="col">N.º</th><th scope="col">Blancas</th><th scope="col">Negras</th></tr></thead>
-                    <tbody>
-                      {history.map((move, index) => index % 2 === 0 && (
-                        <tr key={index}>
-                          <th scope="row">{index / 2 + 1}</th>
-                          <td>{moveLabel(move)}</td>
-                          <td>{history[index + 1] ? moveLabel(history[index + 1]) : '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </section>}
 
             <div className="chess-controls">
               {online ? (
