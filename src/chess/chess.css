@@ -234,8 +234,8 @@ button { font: inherit; }
   pointer-events: none;
   touch-action: manipulation;
 }
-/* Keep the lobby squares beneath the transparent canvas until the first
-   frame and after the flyover. Match the 8-unit board in the 8.68-unit view. */
+/* Keep the lobby grid fixed throughout loading and the flyover.
+   Match the 8-unit board in the 8.68-unit view. */
 .chess-board[data-preview] {
   padding: calc(100% * .34 / 8.68);
 }
@@ -245,7 +245,24 @@ button { font: inherit; }
 .chess-board[data-preview] .chess-piece {
   visibility: hidden;
 }
-.chess-layout--network .chess-board--loading .chess-3d-surface { visibility: visible; }
+.chess-board--loading .chess-3d-surface { visibility: visible; }
+.chess-board[data-preview] .chess-3d-surface {
+  opacity: 0;
+}
+.chess-board[data-preview].chess-board--3d .chess-3d-surface {
+  opacity: 1;
+}
+@keyframes chess-lobby-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* The stage stays mounted when the 3D canvas replaces the initial grid. */
+  .chess-layout:not(.chess-layout--network) .chess-board-stage {
+    animation: chess-lobby-reveal 850ms ease-in-out;
+  }
+  .chess-board[data-preview] .chess-3d-surface { transition: opacity 320ms ease-in-out; }
+}
 .chess-board-loading {
   position: absolute;
   inset: 0;

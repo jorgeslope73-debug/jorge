@@ -176,7 +176,8 @@ class ChessScene {
     this.ready = ready
     this.fail = fail
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-    renderer.setClearColor(0x000000, 0)
+    // Paint the backdrop with the scene so the grid cannot show through the tilted view.
+    renderer.setClearColor(0x211a2c, 1)
     renderer.outputColorSpace = SRGBColorSpace
     renderer.toneMapping = ACESFilmicToneMapping
     renderer.toneMappingExposure = .96

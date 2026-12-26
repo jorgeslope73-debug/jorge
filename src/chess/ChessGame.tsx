@@ -476,7 +476,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const introPositionReady = !online || connected || (online.mode.role === 'host' && !online.mode.saved)
   const introRound = introPositionReady && dialog?.type !== 'share' && moves.length === 0 && !flatReady &&
     introFinishedRound !== round && !prefersReducedMotion() ? round : null
-  const showEmptyBoard = !online && (threeLoading || (threeReady && introRound === null))
+  const keepBoardPreview = !online && !flatReady
   const { motion, finish: finishMotion, replayLast } = useBoardMotion(round, moves.length, flipped, connected, motionEnabled, lastMove)
   const movingPieces = motion ? travellingPieces(motion.move) : []
   const lastPieces = lastMove ? travellingPieces(lastMove) : []
@@ -628,7 +628,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                   if (motion && event.target === event.currentTarget && event.animationName.startsWith('chess-camera-')) finishMotion(motion.id)
                 }}>
                 <div className={`chess-board${threeReady ? ' chess-board--3d' : threeLoading ? ' chess-board--loading' : ''}`} role="grid" aria-label="Tablero de ajedrez" aria-busy={(threeLoading || introRound !== null) || undefined} data-intro={introRound !== null && threeReady ? true : undefined} ref={boardRef}
-                  data-preview={showEmptyBoard || undefined}
+                  data-preview={keepBoardPreview || undefined}
                   onBlur={(event) => {
                     if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false)
                   }}>
