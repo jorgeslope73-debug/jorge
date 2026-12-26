@@ -35,6 +35,7 @@ button { font: inherit; }
 }
 
 .chess-heading p { color: var(--chess-muted); font-size: 0.94rem; }
+.chess-heading .chess-mobile-invite-note,
 .chess-heading .chess-mobile-share, .chess-heading .chess-mobile-saved { display: none; }
 
 .chess-layout {
@@ -675,6 +676,14 @@ button { font: inherit; }
     white-space: nowrap;
   }
   .chess-heading p { display: none; }
+  .chess-heading .chess-mobile-invite-note {
+    display: block;
+    margin: 0 0 8px;
+    color: var(--chess-ink);
+    text-align: center;
+    text-wrap: balance;
+    line-height: 1.35;
+  }
   .chess-heading .chess-mobile-share { display: flex; width: 100%; }
   .chess-heading .chess-mobile-saved { display: flex; width: 100%; margin-top: 6px; }
   .chess-controls .chess-desktop-share { display: none; }

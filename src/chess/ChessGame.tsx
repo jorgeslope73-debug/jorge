@@ -494,7 +494,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const checkedSquare = inCheck ? board.flat().find(piece => piece?.type === 'k' && piece.color === turn)?.square ?? null : null
   const opponent = turn === 'w' ? 'b' : 'w'
   const statusColor = game.isCheckmate() ? opponent : turn
-  const status: GameStatus = online ? gameStatus(game, moves.length > 0, playerColor) : { title: 'Juega con un amigo', detail: 'Crea una partida y comparte la invitación.', tone: 'normal' }
+  const status: GameStatus = online ? gameStatus(game, moves.length > 0, playerColor) : { title: 'Juega con un amigo', detail: 'Jugarás contra la persona a la que envíes el enlace de la partida.', tone: 'normal' }
   const statusClass = `chess-feedback--${status.tone}${myTurn && status.tone === 'normal' ? ' chess-feedback--my-turn' : ''}`
   const moveDescription = lastMove ? describeMove(lastMove, playerColor) : null
   const showFeedback = Boolean(online && (connected || lastMove))
@@ -595,6 +595,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
           <h1>Ajedrez</h1>
           <p>Partida en red</p>
           {!online && <InstallGame />}
+          {!online && <p className="chess-mobile-invite-note">{status.detail}</p>}
           {showShare && (
             <button type="button" ref={mobileShareRef} className="chess-control chess-control--primary chess-mobile-share"
               disabled={Boolean(online && !roomReady)}
