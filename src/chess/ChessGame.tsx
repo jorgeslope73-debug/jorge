@@ -6,6 +6,7 @@ import { ChevronRight, ExternalLink, FolderOpen, Link2, MessageCircle, Play, Rot
 import * as Dialog from '@radix-ui/react-dialog'
 import { QRCodeCanvas } from 'qrcode.react'
 import type { OnlineMatch } from './onlineMatch'
+import type { OnlineMatch as RelayMatch } from './relayMatch'
 import { initialMatchState, playerColorFor } from './matchState'
 import type { MatchMode, MatchState } from './matchState'
 import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
@@ -347,14 +348,16 @@ function NetworkGame({ mode, leave, shareOnCreate, onSave }: { mode: MatchMode; 
   const [state, setState] = useState(() => initialMatchState(mode))
   const savedRef = useRef<{ round: number; id: string } | null>(mode.role === 'host' && mode.saved ? { round: 1, id: mode.saved.id } : null)
   const [attempt, setAttempt] = useState(0)
-  const session = useRef<OnlineMatch | null>(null)
+  const session = useRef<OnlineMatch | RelayMatch | null>(null)
 
   useEffect(() => {
     let disposed = false
-    void import('./onlineMatch').then(({ OnlineMatch }) => {
+    const transport = import.meta.env.VITE_CHESS_RELAY && (mode.role === 'host' || mode.room.startsWith('r_'))
+      ? import('./relayMatch') : import('./onlineMatch')
+    void transport.then(({ OnlineMatch }) => {
       if (!disposed) session.current = new OnlineMatch(mode, setState)
     }).catch(() => {
-      if (!disposed) setState({ ...initialMatchState(mode), status: 'error', message: 'No se pudo iniciar WebRTC. Vuelve a intentarlo.' })
+      if (!disposed) setState({ ...initialMatchState(mode), status: 'error', message: 'No se pudo iniciar la conexión. Vuelve a intentarlo.' })
     })
     return () => {
       disposed = true
@@ -368,7 +371,11 @@ function NetworkGame({ mode, leave, shareOnCreate, onSave }: { mode: MatchMode; 
     play: (move) => session.current?.play(move),
     sendChat: (text) => session.current?.sendChat(text) ?? false,
     requestRematch: () => session.current?.requestRematch() ?? false,
-    retry: () => { setState(initialMatchState(mode)); setAttempt((current) => current + 1) },
+    retry: () => {
+      if (session.current && 'retryConnection' in session.current) return session.current.retryConnection()
+      setState(initialMatchState(mode))
+      setAttempt((current) => current + 1)
+    },
     save: () => {
       if (state.pending || !state.moves.length) return false
       const saved = onSave(playerColorFor(mode, state), state.moves, savedRef.current?.round === state.round ? savedRef.current.id : undefined)
@@ -509,7 +516,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const bottomColor = flipped ? 'b' : 'w'
   const showShare = !online || online.mode.role === 'host'
   const roomReady = Boolean(online?.state.room)
-  const dialogOpen = dialog !== null && (dialog.type !== 'share' || roomReady)
+  const dialogOpen = dialog !== null && (dialog.type !== 'share' || (roomReady && online?.state.status !== 'error'))
   const myReady = Boolean(online?.state.rematch[playerColor])
   const rivalReady = Boolean(online?.state.rematch[playerColor === 'w' ? 'b' : 'w'])
   const resultOpen = Boolean(online && over && !dialogOpen && !motion &&
@@ -732,7 +739,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                   {online.mode.role === 'host' && online.state.room && (
                     <button type="button" ref={desktopShareRef} className="chess-control chess-control--primary chess-desktop-share" onClick={(event) => showDialog('share', event.currentTarget)}><Link2 size={17} aria-hidden="true" /> Compartir partida</button>
                   )}
-                  {(online.state.status === 'error' && !online.state.room || online.mode.role === 'guest' && online.state.status === 'disconnected') && (
+                  {(online.state.status === 'error' || online.mode.role === 'guest' && online.state.status === 'disconnected') && (
                     <button type="button" className="chess-control" onClick={online.retry}><RotateCcw size={17} aria-hidden="true" /> Reintentar conexión</button>
                   )}
                   {moves.length > 0 && !over && (
