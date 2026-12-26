@@ -56,18 +56,6 @@ function replay(moves: string[]) {
   return game
 }
 
-// A hypothetical turn must not inherit the other side's en passant right.
-function movesForSquare(game: Chess, square: Square) {
-  const piece = game.get(square)
-  if (!piece) return []
-  if (piece.color === game.turn()) return game.moves({ square, verbose: true })
-  const fen = game.fen().split(' ')
-  fen[1] = piece.color
-  fen[3] = '-'
-  const preview = new Chess(fen.join(' '))
-  return preview.moves({ square, verbose: true }).filter(move => move.captured !== 'k')
-}
-
 function Piece({ color, type }: { color: Color; type: PieceSymbol }) {
   // Use a fixed-colour image instead of OS-dependent chess/emoji glyphs.
   return <span aria-hidden="true" className={`chess-piece chess-piece--${color}`} data-piece={type} />
@@ -498,11 +486,10 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const myTurn = connected && !over && !online.state.pending && playerColor === turn
   const canPlay = myTurn && !motion && !threeLoading && introRound === null
   const position = `${round}:${moves.length}`
-  const selected = canPlay && selection?.position === position ? selection.square : null
+  const selected = canPlay && selection?.position === position && game.get(selection.square)?.color === playerColor
+    ? selection.square : null
   const showTrace = Boolean(lastMove && !motion && !selected && (lastMove.color !== playerColor || tracedMove === lastMoveKey))
-  const canMoveSelection = Boolean(canPlay && selected && game.get(selected)?.color === playerColor)
-  const legalMoves = useMemo(() => selected ? movesForSquare(game, selected) : [], [game, selected])
-  const previewOnly = selected && !canMoveSelection
+  const legalMoves = useMemo(() => selected ? game.moves({ square: selected, verbose: true }) : [], [game, selected])
   const capture = flatReady && motion?.cinematic ? squarePosition(motion.move.to, flipped) : null
   const checkedSquare = inCheck ? board.flat().find(piece => piece?.type === 'k' && piece.color === turn)?.square ?? null : null
   const opponent = turn === 'w' ? 'b' : 'w'
@@ -535,7 +522,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   }
 
   function play(move: Move) {
-    if (!canMoveSelection || !online || move.from !== selected || move.color !== playerColor) return
+    if (!canPlay || !online || move.from !== selected || move.color !== playerColor) return
     online.play(move)
     setSelection(null)
     setDialog(null)
@@ -545,7 +532,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
     setFocusedSquare(square)
     if (!canPlay) return
 
-    const options = canMoveSelection ? legalMoves.filter((move) => move.to === square) : []
+    const options = legalMoves.filter((move) => move.to === square)
     if (options.length > 1) {
       dialogTrigger.current = button
       const priority = 'qrbn'
@@ -559,7 +546,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
     }
 
     const piece = game.get(square)
-    setSelection(piece && square !== selected ? { square, position } : null)
+    setSelection(piece?.color === playerColor && square !== selected ? { square, position } : null)
   }
 
   function boardKeys(event: KeyboardEvent<HTMLButtonElement>, row: number, column: number) {
@@ -628,7 +615,6 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
           <section aria-label="Partida de ajedrez" className="chess-play">
             <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
-              {previewOnly && <span className="chess-preview" role="status">Solo previsualización · {selected}</span>}
               <div className={myTurn ? 'chess-board-frame chess-board-frame--my-turn' : 'chess-board-frame'} data-motion={motion && flatReady ? String(moves.length % 2) : undefined}
                 data-flat-motion={motion && flatReady ? true : undefined}
                 data-capture={capture ? true : undefined}
@@ -666,7 +652,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                                 data-last={last || undefined}
                                 data-check={checked || undefined}
                                 data-in-flight={movingPieces.some((moving) => moving.to === square) || undefined}
-                                aria-label={destination ? `${label}, ${previewOnly ? 'solo previsualización' : 'movimiento legal'}` : label}
+                                aria-label={destination ? `${label}, movimiento legal` : label}
                                 aria-pressed={active}
                                 aria-disabled={!canPlay || undefined}
                                 tabIndex={!threeLoading && introRound === null && square === focusedSquare ? 0 : -1}

@@ -102,21 +102,6 @@ button { font: inherit; }
   line-height: 1;
 }
 
-.chess-preview {
-  position: absolute;
-  z-index: 4;
-  top: 0;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  white-space: nowrap;
-  font-size: .75rem;
-  padding: 3px 10px;
-  color: #ffe3a2;
-  background: #30243f;
-  border: 1px solid #ba9454;
-  border-radius: 14px;
-}
 .chess-board-stage {
   position: relative;
   min-width: 0;
