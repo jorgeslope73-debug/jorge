@@ -11,6 +11,7 @@ import type { MatchMode, MatchState } from './matchState'
 import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
 import type { SavedGame } from './savedGames'
 import MatchChat from './MatchChat'
+import InstallGame from './InstallGame'
 import type { Board3DProps } from './Board3D'
 import { motionDuration } from './boardMotion'
 import type { BoardMotion } from './boardMotion'
@@ -489,9 +490,8 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const replayDisabled = Boolean(motion || online?.state.pending)
   const myTurn = connected && !over && !online.state.pending && playerColor === turn
   const canPlay = myTurn && !motion && !threeLoading && introRound === null
-  const canInspect = connected && !over && !online.state.pending && !motion && !threeLoading && introRound === null
   const position = `${round}:${moves.length}`
-  const selected = canInspect && selection?.position === position ? selection.square : null
+  const selected = canPlay && selection?.position === position ? selection.square : null
   const showTrace = Boolean(lastMove && !motion && !selected && (lastMove.color !== playerColor || tracedMove === lastMoveKey))
   const canMoveSelection = Boolean(canPlay && selected && game.get(selected)?.color === playerColor)
   const legalMoves = useMemo(() => selected ? movesForSquare(game, selected) : [], [game, selected])
@@ -536,7 +536,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
 
   function chooseSquare(square: Square, button: HTMLButtonElement) {
     setFocusedSquare(square)
-    if (!canInspect) return
+    if (!canPlay) return
 
     const options = canMoveSelection ? legalMoves.filter((move) => move.to === square) : []
     if (options.length > 1) {
@@ -600,6 +600,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
         <div className={showShare ? 'chess-heading' : 'chess-heading chess-heading--guest'}>
           <h1>Ajedrez</h1>
           <p>Partida en red</p>
+          {!online && <InstallGame />}
           {showShare && (
             <button type="button" ref={mobileShareRef} className="chess-control chess-control--primary chess-mobile-share"
               disabled={Boolean(online && !roomReady)}
@@ -660,7 +661,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
                                 data-in-flight={movingPieces.some((moving) => moving.to === square) || undefined}
                                 aria-label={destination ? `${label}, ${previewOnly ? 'solo previsualización' : 'movimiento legal'}` : label}
                                 aria-pressed={active}
-                                aria-disabled={!canInspect || undefined}
+                                aria-disabled={!canPlay || undefined}
                                 tabIndex={!threeLoading && introRound === null && square === focusedSquare ? 0 : -1}
                                 onFocus={(event) => {
                                   setFocusedSquare(square)

@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "lang": "es",
+  "name": "Ajedrez online",
+  "short_name": "Ajedrez",
+  "description": "Juega al ajedrez online con otro amigo.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#18151f",
+  "theme_color": "#18151f",
+  "icons": [
+    { "src": "assets/knight-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/knight-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/knight-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

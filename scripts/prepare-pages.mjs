@@ -8,6 +8,7 @@ for (const name of assets) {
   await copyFile(local('dist/assets/' + name), local('assets/' + name))
 }
 await copyFile(local('dist/index.html'), local('index.html'))
+await copyFile(local('dist/manifest.webmanifest'), local('manifest.webmanifest'))
 
 for (const name of await readdir(local('assets/'))) {
   if (/^[\w-]+-[\w-]+\.(?:css|js)$/.test(name) && !assets.includes(name)) {

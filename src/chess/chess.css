@@ -727,3 +727,16 @@ button { font: inherit; }
   background: #48e184;
   color: #102c1b;
 }
+
+.chess-heading .chess-install {
+  width: 100%;
+  margin: 8px 0;
+  padding: 6px 12px;
+  color: #ffe1a3;
+  background: #281e32;
+  border-color: #775837;
+}
+.chess-install img, .chess-install-help img { border-radius: 22%; }
+.chess-install-help ol { margin: 0; padding-left: 1.4em; line-height: 1.5; }
+.chess-install-help li + li { margin-top: 8px; }
+.chess-install-help svg { vertical-align: text-bottom; }
