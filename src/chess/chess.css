@@ -234,7 +234,18 @@ button { font: inherit; }
   pointer-events: none;
   touch-action: manipulation;
 }
-.chess-board--loading .chess-3d-surface { visibility: visible; }
+/* Keep the lobby squares beneath the transparent canvas until the first
+   frame and after the flyover. Match the 8-unit board in the 8.68-unit view. */
+.chess-board[data-preview] {
+  padding: calc(100% * .34 / 8.68);
+}
+.chess-board[data-preview] .chess-board-row {
+  opacity: 1;
+}
+.chess-board[data-preview] .chess-piece {
+  visibility: hidden;
+}
+.chess-layout--network .chess-board--loading .chess-3d-surface { visibility: visible; }
 .chess-board-loading {
   position: absolute;
   inset: 0;
