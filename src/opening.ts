@@ -121,10 +121,12 @@ export function opening(start: () => void) {
   unlock()
   const gestures = ['pointerdown', 'touchend', 'click', 'keydown'] as const
   for (const event of gestures) window.addEventListener(event, unlock)
-  let king: ReturnType<typeof import('./king').openingKing> | undefined
+  let knight: ReturnType<typeof import('./knight').openingKnight> | undefined
   let revealed = -1
-  void import('./king').then(({ openingKing }) => {
-    if (!done) king = openingKing()
+  const icon = new Image()
+  icon.src = './assets/knight-512.png'
+  void Promise.all([import('./knight'), icon.decode()]).then(([{ openingKnight }]) => {
+    if (!done) knight = openingKnight(icon)
   }).catch(() => { /* Keep the title and particles on devices without WebGL. */ })
   function finish() {
     if (done) return
@@ -134,7 +136,7 @@ export function opening(start: () => void) {
     hint.remove()
     if (audio) audio.onstatechange = null
     canvas.remove()
-    king?.dispose()
+    knight?.dispose()
     if (audio) void audio.close().catch(() => {})
     start()
   }
@@ -154,8 +156,8 @@ export function opening(start: () => void) {
     const scale = Math.min(w / 1040, h / 760, ratio) * (.93 + .07 * ease(t / 2.2))
     ctx.setTransform(scale, 0, 0, scale, w / 2, h / 2)
     ctx.clearRect(-w / scale, -h / scale, 2 * w / scale, 2 * h / scale)
-    const lift = king ? 212 : 0
-    if (king) {
+    const lift = knight ? 212 : 0
+    if (knight) {
       if (revealed < 0) revealed = t
       const opacity = ease((t - revealed) / .48) * (1 - ease((t - cue) / .58))
       if (opacity > 0) {
@@ -166,11 +168,11 @@ export function opening(start: () => void) {
         ctx.fillStyle = glow
         ctx.fillRect(-265, -367, 530, 530)
         try {
-          const image = king.frame(ease(t / 2.7))
-          ctx.drawImage(image, -117, -328 + 24 * (1 - opacity), 234, 416)
+          const image = knight.frame(ease(t / 2.7))
+          ctx.drawImage(image, -156, -328 + 24 * (1 - opacity), 312, 416)
         } catch {
-          king.dispose()
-          king = undefined
+          knight.dispose()
+          knight = undefined
         }
       }
     }
