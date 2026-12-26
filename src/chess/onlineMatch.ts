@@ -52,6 +52,29 @@ export class OnlineMatch {
   private reservedToken: string | null = null
   private timer: number | undefined
   private closed = false
+  private retryTimer: number | undefined
+  private retries = 0
+  private hiddenAt: number | null = null
+
+  // A mobile browser can suspend signalling while the user shares an invite.
+  // Refresh only an idle room, preserving its ID and any established game.
+  private onVisibility = () => {
+    if (document.hidden) {
+      this.hiddenAt = Date.now()
+      return
+    }
+    const paused = this.hiddenAt !== null && Date.now() - this.hiddenAt > 5000
+    this.hiddenAt = null
+    if (paused) this.refreshRoom()
+  }
+
+  private refreshRoom = () => {
+    const peer = this.peer
+    if (this.closed || !peer || peer.destroyed || !this.state.room || this.active ||
+      this.connections.size || this.state.status !== 'waiting') return
+    if (peer.disconnected) peer.reconnect()
+    else if (peer.open) peer.disconnect() // The disconnected handler re-registers the same ID.
+  }
 
   constructor(mode: MatchMode, update: (state: MatchState) => void) {
     this.mode = mode
@@ -74,15 +97,19 @@ export class OnlineMatch {
     const peer = new Peer()
     let peerOpened = false
     this.peer = peer
-    this.timer = window.setTimeout(() => this.fail('Se agotó el tiempo de conexión. Vuelve a intentarlo.'), timeoutMs)
+    if (mode.role === 'host') {
+      document.addEventListener('visibilitychange', this.onVisibility)
+      window.addEventListener('online', this.refreshRoom)
+    }
+    this.timer = window.setTimeout(() => this.fail('No se pudo contactar con el servicio de conexión. Reintenta la conexión.'), timeoutMs)
     peer.on('open', (id) => {
       if (this.closed || this.state.status === 'error') return
       peerOpened = true
       if (mode.role === 'guest') {
-        if (!this.active) this.join(peer, mode.room)
+        if (!this.active && this.retryTimer === undefined) this.join(peer, mode.room)
       } else {
         window.clearTimeout(this.timer)
-        this.set({ room: id, status: this.active?.open ? 'ready' : this.reservedToken ? 'disconnected' : 'waiting' })
+        this.set({ room: id, message: '', status: this.active?.open ? 'ready' : this.reservedToken ? 'disconnected' : 'waiting' })
       }
     })
     peer.on('connection', (connection) => {
@@ -94,13 +121,33 @@ export class OnlineMatch {
     })
     peer.on('disconnected', () => {
       if (this.closed || peer.destroyed || this.state.status === 'error') return
-      if (peerOpened) peer.reconnect()
+      if (peerOpened) {
+        if (mode.role === 'host' && !this.active) this.set({ message: 'Recuperando la conexión de la sala…' })
+        window.clearTimeout(this.retryTimer)
+        this.retryTimer = window.setTimeout(() => {
+          this.retryTimer = undefined
+          if (!this.closed && !peer.destroyed && peer.disconnected) peer.reconnect()
+        }, 800)
+      }
       else this.fail('No se pudo contactar con el servicio de conexión. Vuelve a intentarlo.')
     })
     peer.on('error', (error) => {
       if (this.active?.open && (mode.role === 'host' || this.state.status === 'ready') && !peer.destroyed) return
       if (error.type === 'peer-unavailable' && mode.role === 'guest') {
-        this.fail('No se encontró al anfitrión. Comprueba que tenga abierta la partida.')
+        if (this.state.status !== 'connecting' || !this.active || this.active.open) return
+        const previous = this.active
+        this.active = null
+        previous.close()
+        if (this.retries >= 4) {
+          this.fail('No se encontró al anfitrión. Pídele que vuelva al juego. Si ha recargado la página, necesitas un enlace nuevo.')
+          return
+        }
+        window.clearTimeout(this.timer)
+        this.set({ message: 'Esperando al anfitrión. Si ha compartido por WhatsApp, debe volver al juego. Reintentando…' })
+        this.retryTimer = window.setTimeout(() => {
+          this.retryTimer = undefined
+          if (!this.closed && peer.open && !this.active && this.state.status === 'connecting') this.join(peer, mode.room)
+        }, [1500, 3000, 5000, 8000][this.retries++])
       } else if (mode.role === 'guest' || !this.state.room || peer.destroyed) {
         this.fail('No se pudo establecer la conexión en red. Vuelve a intentarlo.')
       }
@@ -114,6 +161,7 @@ export class OnlineMatch {
   }
 
   private fail(message: string) {
+    window.clearTimeout(this.retryTimer)
     window.clearTimeout(this.timer)
     this.set({ status: 'error', pending: false, message, rematch: noRematch(), rematchSupported: false })
     const connection = this.active
@@ -172,6 +220,8 @@ export class OnlineMatch {
   }
 
   private join(peer: Peer, room: string) {
+    window.clearTimeout(this.timer)
+    this.timer = window.setTimeout(() => this.fail('No se completó la conexión entre los dispositivos. Mantén el juego abierto en ambos y prueba otra red.'), timeoutMs)
     const token = guestToken(room)
     const connection = peer.connect(room, { label: channelLabel, reliable: true, serialization: 'json' })
     this.active = connection
@@ -296,6 +346,11 @@ export class OnlineMatch {
 
   close() {
     this.closed = true
+    if (this.mode.role === 'host') {
+      document.removeEventListener('visibilitychange', this.onVisibility)
+      window.removeEventListener('online', this.refreshRoom)
+    }
+    window.clearTimeout(this.retryTimer)
     window.clearTimeout(this.timer)
     this.peer?.destroy()
   }
