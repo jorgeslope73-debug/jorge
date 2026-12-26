@@ -102,7 +102,23 @@ button { font: inherit; }
   line-height: 1;
 }
 
+.chess-preview {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: .75rem;
+  padding: 3px 10px;
+  color: #ffe3a2;
+  background: #30243f;
+  border: 1px solid #ba9454;
+  border-radius: 14px;
+}
 .chess-board-stage {
+  position: relative;
   min-width: 0;
   perspective: clamp(620px, 185vw, 1320px);
   perspective-origin: 50% 52%;
@@ -146,6 +162,24 @@ button { font: inherit; }
 .chess-board-frame[data-motion='0'] { animation: chess-camera-0 var(--move-duration) cubic-bezier(.27,.66,.28,1) both; }
 .chess-board-frame[data-motion='1'] { animation: chess-camera-1 var(--move-duration) cubic-bezier(.27,.66,.28,1) both; }
 .chess-board-frame[data-flat-motion] { animation-name: chess-camera-flat; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chess-board-stage:has([data-capture]) { overflow: clip; }
+  .chess-board-frame[data-capture] { animation-name: chess-camera-capture; }
+  .chess-board-frame[data-capture] .chess-motion-captured { animation-name: chess-knockdown; }
+}
+@keyframes chess-camera-capture {
+  0%, 100% { transform: none; }
+  32% { transform: scale(1.23) rotate(-2deg); }
+  58% { transform: scale(1.53) rotate(1deg); }
+  64% { transform: scale(1.44); }
+  75% { transform: scale(1.47); }
+}
+@keyframes chess-knockdown {
+  0%, 52% { opacity: 1; transform: none; }
+  68% { opacity: .9; transform: translate(32%, -22%) rotate(54deg); }
+  79%, 100% { opacity: 0; transform: translate(47%, 5%) rotate(90deg) scale(.3); }
+}
 
 @keyframes chess-camera-flat {
   0%, 100% { transform: none; }
