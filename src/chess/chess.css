@@ -181,17 +181,27 @@ button { font: inherit; }
 @media (prefers-reduced-motion: no-preference) {
   .chess-board-stage:has([data-capture]) { overflow: clip; }
   .chess-board-frame[data-capture] { animation-name: chess-camera-capture; }
+  .chess-board-frame[data-capture] .chess-motion-travel { animation-name: chess-attack; }
+  .chess-board-frame[data-capture] .chess-motion-body,
+  .chess-board-frame[data-capture] .chess-motion-shadow {
+    animation-delay: calc(var(--move-duration) * .2);
+    animation-duration: calc(var(--move-duration) * .72);
+  }
   .chess-board-frame[data-capture] .chess-motion-captured { animation-name: chess-knockdown; }
+}
+@keyframes chess-attack {
+  0%, 32% { transform: translate(0, 0); }
+  68%, 100% { transform: translate(var(--travel-x), var(--travel-y)); }
 }
 @keyframes chess-camera-capture {
   0%, 100% { transform: none; }
-  32% { transform: scale(1.23) rotate(-2deg); }
+  26%, 32% { transform: scale(1.18) rotate(-2deg); }
   58% { transform: scale(1.53) rotate(1deg); }
   64% { transform: scale(1.44); }
-  75% { transform: scale(1.47); }
+  70%, 78% { transform: scale(1.47); }
 }
 @keyframes chess-knockdown {
-  0%, 52% { opacity: 1; transform: none; }
+  0%, 56% { opacity: 1; transform: none; }
   68% { opacity: .9; transform: translate(32%, -22%) rotate(54deg); }
   79%, 100% { opacity: 0; transform: translate(47%, 5%) rotate(90deg) scale(.3); }
 }

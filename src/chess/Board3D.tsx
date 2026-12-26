@@ -3,7 +3,7 @@ import type { Color, Move, PieceSymbol, Square } from 'chess.js'
 import {
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CanvasTexture, CircleGeometry,
   Color as ThreeColor, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PlaneGeometry, Raycaster,
+  MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Raycaster,
   RingGeometry, Scene, Shape, ShapeGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import type { BufferGeometry, Material } from 'three'
@@ -147,6 +147,8 @@ class ChessScene {
   private impactGeometry = new RingGeometry(.46, .52, 48)
   private impactMaterial = new MeshBasicMaterial({ color: '#ffdfa0', transparent: true, opacity: 0, depthWrite: false })
   private impactRing = plane(this.impactGeometry, this.impactMaterial, .035)
+  private closeCamera = new PerspectiveCamera(35, 1, .05, 500)
+  private captureYaw = 0
   private cameraTarget = new Vector3()
   private observer: ResizeObserver
   private state: Board3DState | null = null
@@ -314,6 +316,31 @@ class ChessScene {
     this.overlays.add(head)
   }
 
+  // Choose a clear broadside view once, not a new angle as the attacker moves.
+  private chooseCaptureAngle(start: Vector3, end: Vector3) {
+    const centre = start.clone().lerp(end, .5)
+    const side = Math.atan2(end.z - start.z, start.x - end.x)
+    const span = start.distanceTo(end) / 2
+    let best = Infinity
+    for (const offset of [.16, -.16, .37, -.37, 0]) {
+      for (const reverse of [0, Math.PI]) {
+        const a = side + offset + reverse
+        const yaw = Math.atan2(Math.sin(a), Math.cos(a))
+        let score = Math.abs(yaw) * .17 + Math.abs(offset - .16) * .45
+        for (const piece of this.pieces.children) {
+          const x = piece.position.x - centre.x, z = piece.position.z - centre.z
+          const depth = x * Math.sin(yaw) + z * Math.cos(yaw)
+          const across = Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw))
+          if (depth > 0 && depth < 3 && across < span + .65) score += 3 - depth
+        }
+        if (score < best) {
+          best = score
+          this.captureYaw = yaw
+        }
+      }
+    }
+  }
+
   update(state: Board3DState) {
     if (this.disposed || this.failed) return
     try {
@@ -384,6 +411,7 @@ class ChessScene {
           mesh.position.copy(this.capturePosition)
           this.moves.add(mesh)
           this.captured = mesh
+          this.chooseCaptureAngle(this.moving[0].start, this.capturePosition)
         }
       }
       this.requestRender()
@@ -404,24 +432,25 @@ class ChessScene {
       const firstMotionFrame = Boolean(motion && this.animationStart === null)
       if (firstMotionFrame) this.animationStart = time
       const t = motion ? Math.min(1, Math.max(0, (time - this.animationStart!) / motionDuration(motion))) : 0
-      // Ordinary moves stay quick. Captures wait for the camera to descend,
-      // then approach, strike, and leave time for the camera to rise again.
-      const travel = Math.min(1, Math.max(0, cinematic ? (t - .20) / .43 : (t - .12) / .64))
-      const eased = smooth(travel)
-      const dive = cinematic ? smooth(t / .28) * (1 - smooth((t - .72) / .28)) : 0
+      // Settle on both stationary pieces before moving. Hold the landing
+      // until the defender has fallen, then reverse the camera move.
+      const dive = cinematic ? smooth(t / .26) * (1 - smooth((t - .78) / .22)) : 0
       const relief = 1 - dive
-      // Approach to just outside the defender's base, then strike in close-up.
       const attacker = this.moving[0]
       const distance = cinematic && attacker ? attacker.start.distanceTo(attacker.end) : 0
-      const approach = 1 - .72 / Math.max(1, distance)
+      const facing = -Math.cos(this.captureYaw) * this.captureDirection.x +
+        Math.sin(this.captureYaw) * this.captureDirection.z
+      const knightYaw = this.captureYaw + (facing < 0 ? (this.captureYaw > 0 ? -Math.PI : Math.PI) : 0)
+      const travel = Math.min(1, Math.max(0, cinematic ? (t - .32) / .36 : (t - .12) / .64))
+      const approach = 1 - .63 / Math.max(1, distance)
       const advance = cinematic
-        ? approach * smooth((t - .17) / .32) + (1 - approach) * smooth((t - .49) / .16)
-        : eased
-      const impact = cinematic ? smooth((t - .535) / .19) : 0
+        ? approach * smooth((t - .32) / .23) + (1 - approach) * smooth((t - .55) / .13)
+        : smooth(travel)
+      const impact = cinematic ? smooth((t - .56) / .15) : 0
       for (const { mesh, start, end, promotion } of this.moving) {
         mesh.position.copy(start).lerp(end, advance)
         mesh.position.y = cinematic
-          ? .64 * Math.sin(Math.PI * smooth((t - .17) / .48))
+          ? (motion?.move.piece === 'n' ? 1.04 : .17) * Math.sin(Math.PI * smooth((t - .32) / .26))
           : Math.sin(Math.PI * travel) * .33
         const promotedGeometry = promotion && (cinematic ? this.introGeometry[promotion] : this.modelGeometry[promotion])
         if (promotedGeometry && travel > .93 && mesh.geometry !== promotedGeometry) {
@@ -433,21 +462,30 @@ class ChessScene {
             outline.updateMorphTargets()
           }
         }
-        if (cinematic) this.morphPiece(mesh, relief)
+        if (cinematic) {
+          this.morphPiece(mesh, relief)
+          // Turn the knight's profile towards the opponent during the descent.
+          if ((promotedGeometry && mesh.geometry === promotedGeometry ? promotion : motion?.move.piece) === 'n') {
+            mesh.rotation.y = knightYaw * dive
+          }
+        }
       }
       if (this.captured) {
-        const scale = 1 - (cinematic ? smooth((t - .635) / .14) : Math.min(1, Math.max(0, (travel - .65) / .35)))
+        const scale = 1 - (cinematic ? smooth((t - .67) / .10) : Math.min(1, Math.max(0, (travel - .65) / .35)))
         this.captured.scale.setScalar(Math.max(.001, scale))
         this.captured.visible = scale > .005
         if (cinematic) {
           this.morphPiece(this.captured, relief)
+          if (motion?.move.captured === 'n') {
+            this.captured.rotation.y = (knightYaw + (knightYaw > 0 ? -Math.PI : Math.PI)) * dive
+          }
           // A restrained piece reaction, always in the actual capture square
           // (which differs from the destination for en passant).
           this.captured.position.copy(this.capturePosition).addScaledVector(this.captureDirection, .76 * impact)
-          this.captured.position.y = Math.sin(Math.PI * impact) * .33
+          this.captured.position.y = Math.sin(1.48 * impact) * .28 * scale
           this.captured.rotation.x = this.captureDirection.z * 1.48 * impact
           this.captured.rotation.z = -this.captureDirection.x * 1.48 * impact
-          const wave = Math.min(1, Math.max(0, (t - .55) / .22))
+          const wave = Math.min(1, Math.max(0, (t - .56) / .19))
           this.impactRing.visible = wave > 0 && wave < 1
           this.impactRing.position.copy(this.capturePosition)
           this.impactRing.position.y = .035
@@ -466,6 +504,7 @@ class ChessScene {
       if (intro) this.introFrameTime = time
       const progress = intro ? Math.min(1, Math.max(0, (time - this.introStart!) / introDuration)) : 1
       let viewSize = 4.34
+      let camera: OrthographicCamera | PerspectiveCamera = this.camera
       if (intro && progress < 1) {
         // Sweep from a close, low diagonal view over the player’s pieces,
         // travel towards the centre and then climb smoothly to the overhead view.
@@ -482,28 +521,39 @@ class ChessScene {
         )
         this.camera.lookAt(target)
         viewSize = 2.65 + 1.69 * smooth((progress - .08) / .87)
-      } else if (cinematic && t < 1 && this.moving.length) {
-        // Dolly from the overhead view towards the action; follow the attacker
-        // while sweeping around the capture, then return to the exact same view.
+      } else if (cinematic && dive > 0 && attacker) {
         const target = this.cameraTarget.copy(attacker.mesh.position)
-        target.lerp(this.capturePosition, .34 * smooth((t - .26) / .23))
+        target.lerp(this.capturePosition, .5 * (1 - impact))
+        const separation = Math.hypot(attacker.mesh.position.x - this.capturePosition.x,
+          attacker.mesh.position.z - this.capturePosition.z)
+        const jump = motion?.move.piece === 'n' ? attacker.mesh.position.y : 0
         target.multiplyScalar(dive)
-        target.y = .53 * dive
-        // Film across the line of attack so the two silhouettes stay separated.
-        const side = Math.atan2(this.captureDirection.z, -this.captureDirection.x)
-        const orbit = Math.atan2(Math.sin(side), Math.cos(side))
-        const azimuth = orbit - .9 + 1.48 * smooth((t - .14) / .65)
-        const angle = 59 * dive * Math.PI / 180
-        const kick = Math.sin(Math.PI * smooth((t - .55) / .085)) * .14
-        this.camera.up.set(0, 0, -1)
-        this.camera.position.set(
-          target.x + 13 * Math.sin(angle) * Math.sin(azimuth),
-          target.y + 13 * Math.cos(angle),
-          target.z + 13 * Math.sin(angle) * Math.cos(azimuth),
-        )
-        this.camera.lookAt(target)
-        viewSize = 4.34 - dive * (2.18 + .65 * smooth((t - .26) / .26)) + kick
-        for (const piece of this.pieces.children) if (piece instanceof Mesh) this.morphPiece(piece, relief)
+        target.y = (.51 + .36 * jump) * dive
+        // Frame the actual separation, including long diagonals and en passant.
+        const halfShot = Math.max(1.12 + .45 * jump, .56 * separation + .75)
+        viewSize += (halfShot - viewSize) * dive
+        const yaw = this.captureYaw * dive
+        const tilt = 70 * Math.PI / 180 * dive
+        const radius = viewSize / (.0003 + .32 * dive)
+        const sin = Math.sin(yaw), cos = Math.cos(yaw)
+        camera = this.closeCamera
+        camera.aspect = this.width / this.height
+        camera.fov = 2 * Math.atan(viewSize / (radius * Math.min(1, camera.aspect))) * 180 / Math.PI
+        camera.near = Math.max(.05, radius - 16)
+        camera.far = radius + 24
+        camera.up.set(-sin * Math.cos(tilt), Math.sin(tilt), -cos * Math.cos(tilt))
+        camera.position.set(sin * Math.sin(tilt), Math.cos(tilt), cos * Math.sin(tilt))
+          .multiplyScalar(radius).add(target)
+        camera.lookAt(target)
+        camera.updateProjectionMatrix()
+        for (const piece of this.pieces.children) if (piece instanceof Mesh) {
+          // Lower only foreground blockers into their existing overhead pose.
+          const x = piece.position.x - target.x, z = piece.position.z - target.z
+          const depth = x * sin + z * cos
+          const across = Math.abs(x * cos - z * sin)
+          const blocker = smooth((depth - .15) / .5) * smooth((halfShot - across) / .35)
+          this.morphPiece(piece, relief + dive * blocker)
+        }
       } else {
         // Exact overhead for ordinary moves and after the capture cinematic.
         this.camera.position.set(0, 13, 0)
@@ -524,7 +574,7 @@ class ChessScene {
       this.camera.top = halfHeight
       this.camera.bottom = -halfHeight
       this.camera.updateProjectionMatrix()
-      this.renderer.render(this.scene, this.camera)
+      this.renderer.render(this.scene, camera)
       if (firstMotionFrame) this.animationStart = performance.now()
       if (firstIntroFrame) {
         // The first draw may compile shaders. Start counting only once drawn.
