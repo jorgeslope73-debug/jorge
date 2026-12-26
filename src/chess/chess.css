@@ -151,12 +151,27 @@ button { font: inherit; }
 }
 
 .chess-board-frame--my-turn {
-  border-color: #48e184;
-  background: linear-gradient(140deg, #276343, #193e2c);
-  box-shadow: inset 0 0 0 2px #48e184, 0 0 0 1px #48e184,
-    0 3px 0 #20583b, 0 6px 0 #123424, 0 0 14px #48e18445, 0 13px 22px #0e0a1666;
+  border-color: #b6ffd2;
+  background: linear-gradient(140deg, #5aff98, #0ad966 55%, #28f989);
+  box-shadow: inset 0 0 0 1px #98ffbf, 0 0 0 2px #20ec74,
+    0 4px 0 #067d41, 0 6px 0 #08472b, 0 0 18px #10ec7170, 0 13px 22px #0e0a1666;
 }
-.chess-board-frame--my-turn::after { background: linear-gradient(#276343, #123424); }
+.chess-board-frame--my-turn::after { background: linear-gradient(#1ce779, #066c36); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chess-board-frame--my-turn::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    pointer-events: none;
+    animation: chess-turn-glow 850ms ease-out both;
+  }
+}
+@keyframes chess-turn-glow {
+  from { box-shadow: 0 0 0 0 #64ffa4; }
+  to { box-shadow: 0 0 0 11px #64ffa400; }
+}
 
 .chess-board-frame[data-motion] { will-change: transform; }
 .chess-board-frame[data-motion='0'] { animation: chess-camera-0 var(--move-duration) cubic-bezier(.27,.66,.28,1) both; }

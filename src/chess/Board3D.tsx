@@ -41,6 +41,7 @@ export type Board3DProps = {
 const light = new ThreeColor('#d2c9dd')
 const dark = new ThreeColor('#80738f')
 const gold = new ThreeColor('#f3cb76')
+const activeFrame = new ThreeColor('#13c863')
 const normalFrame = new ThreeColor('#493952')
 const introDuration = 2850
 function smooth(t: number) {
@@ -328,8 +329,11 @@ class ChessScene {
         this.animationStart = null
         this.finishedId = null
       }
-      this.frameMaterial.color.copy(state.myTurn ? new ThreeColor('#21603b') : normalFrame)
-      this.rimMaterial.color.set(state.myTurn ? '#25854d' : '#32263c')
+      this.frameMaterial.color.copy(state.myTurn ? activeFrame : normalFrame)
+      // Keep the turn indicator bright even on the shaded side of the board.
+      this.frameMaterial.emissive.set(state.myTurn ? '#00813a' : 0)
+      this.rimMaterial.color.set(state.myTurn ? '#36fa83' : '#32263c')
+      this.rimMaterial.emissive.set(state.myTurn ? '#00a547' : 0)
       this.labelsMaterial.map = this.labels[state.flipped ? 1 : 0]
       this.pieces.clear()
       this.overlays.clear()
