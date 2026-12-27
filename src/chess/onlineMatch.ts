@@ -240,7 +240,9 @@ export class OnlineMatch {
       }
       if (data.type === 'chat-messages' && Array.isArray(data.messages) && data.messages.length <= 12 && data.messages.every(isChatMessage)) {
         const lastId = this.state.chat.at(-1)?.id ?? 0
-        this.set({ chat: [...this.state.chat, ...data.messages.filter(({ id }) => id > lastId)].slice(-chatLimit) })
+        const fresh = data.messages.filter(({ id }) => id > lastId)
+        this.set({ chat: [...this.state.chat, ...fresh].slice(-chatLimit),
+          received: this.state.received + fresh.filter(m => m.color === this.state.hostColor).length })
         return
       }
       if (data.type !== 'state' || !Array.isArray(data.moves) || data.moves.length > 20000) return
@@ -319,7 +321,8 @@ export class OnlineMatch {
     const message = text.trim()
     if (!message || message.length > chatLength) return
     const entry = { id, color, text: message }
-    this.set({ chat: [...this.state.chat, entry].slice(-chatLimit) })
+    this.set({ chat: [...this.state.chat, entry].slice(-chatLimit),
+      received: this.state.received + Number(color !== this.state.hostColor) })
     if (this.active?.open) void this.active.send({ type: 'chat-messages', messages: [entry] })
   }
 

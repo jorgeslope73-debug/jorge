@@ -556,7 +556,7 @@ button { font: inherit; }
 .chess-chat-messages .chess-chat-empty { padding: 0; background: transparent; color: var(--chess-muted); }
 .chess-chat-messages li span { display: block; color: var(--chess-accent); font-size: 0.69rem; font-weight: 650; }
 .chess-chat-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px; border-bottom: 1px solid var(--chess-border); }
-.chess-chat-form input { width: 100%; padding: 7px; border: 1px solid var(--chess-border); border-radius: 7px; background: #18151f; color: var(--chess-ink); font: inherit; font-size: 0.78rem; }
+.chess-chat-form input { min-width: 0; width: 100%; padding: 7px; border: 1px solid var(--chess-border); border-radius: 7px; background: #18151f; color: var(--chess-ink); font: inherit; font-size: 0.78rem; }
 .chess-chat-form input::placeholder { color: var(--chess-muted); }
 .chess-chat-form .chess-control { min-height: 36px; }
 
@@ -818,3 +818,77 @@ button { font: inherit; }
 .chess-install-help ol { margin: 0; padding-left: 1.4em; line-height: 1.5; }
 .chess-install-help li + li { margin-top: 8px; }
 .chess-install-help svg { vertical-align: text-bottom; }
+
+/* Incoming chat: keep the badge in the form so the board never shifts. */
+.chess-chat--unread {
+  border-color: #54ecaa;
+  box-shadow: 0 0 0 2px #37e49b45, 0 0 18px #25e39133;
+}
+.chess-chat--unread .chess-chat-form {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  background: #193932;
+}
+.chess-chat--unread .chess-chat-messages li:not(.chess-chat-own):last-child {
+  background: #19493c;
+}
+.chess-chat--unread .chess-chat-messages li:last-child:not(.chess-chat-own) span { color: #89ffca; }
+.chess-chat-badge, .chess-chat-notice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 750;
+}
+.chess-chat-badge {
+  align-self: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 9px;
+  font-size: .86rem;
+  color: #073423;
+  background: #69efae;
+  border: 0;
+}
+.chess-chat-notice {
+  position: fixed;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  gap: 9px;
+  padding: 13px 20px;
+  border: 1px solid #ffd78c;
+  color: #ffe4a8;
+  background: linear-gradient(110deg, #432555ed, #26172df2);
+  box-shadow: 0 6px 22px #180c24aa, inset 0 1px 5px #ffe0ad33;
+  font-size: .84rem;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.chess-chat-notice .lucide-sparkle {
+  position: absolute;
+  pointer-events: none;
+  color: #ffde8e;
+  filter: drop-shadow(0 0 4px #f49329);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chess-chat--unread { animation: chess-chat-pulse 1.65s ease-in-out infinite alternate; }
+  .chess-chat-notice { animation: chess-chat-arrive 2.5s both; }
+  .chess-chat-notice .lucide-sparkle { animation: chess-chat-star 1.35s ease-out both; }
+}
+@keyframes chess-chat-pulse {
+  to { box-shadow: 0 0 0 3px #4ef9ae75, 0 0 23px #2ce69e61; }
+}
+@keyframes chess-chat-arrive {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.78); }
+  10%, 80% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--chat-dx), var(--chat-dy)) scale(.22); }
+}
+@keyframes chess-chat-star {
+  0% { opacity: 0; transform: scale(.2); }
+  22% { opacity: 1; }
+  60% { opacity: 1; transform: translate(var(--star-x), var(--star-y)) rotate(90deg); }
+  100% { opacity: 0; transform: translate(var(--star-x), var(--star-y)) rotate(160deg) scale(.25); }
+}

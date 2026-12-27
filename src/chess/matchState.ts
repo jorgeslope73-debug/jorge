@@ -13,6 +13,7 @@ export type MatchState = {
   hostColor: Color
   moves: string[]
   chat: ChatMessage[]
+  received: number
   pending: boolean
   message: string
   round: number
@@ -33,6 +34,6 @@ export function initialMatchState(mode?: MatchMode): MatchState {
   return {
     status: 'connecting', room: null, hostColor,
     moves: mode?.role === 'host' && mode.saved ? [...mode.saved.moves] : [],
-    chat: [], pending: false, message: '', round: 1, rematch: noRematch(), rematchSupported: false,
+    chat: [], received: 0, pending: false, message: '', round: 1, rematch: noRematch(), rematchSupported: false,
   }
 }

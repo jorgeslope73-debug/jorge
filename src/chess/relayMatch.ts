@@ -26,6 +26,7 @@ export class OnlineMatch {
   private state: MatchState
   private socket: WebSocket | null = null
   private readonly key: string
+  private historyLoaded = false
   private registered = false
   private terminal = false
   private timer: number | undefined
@@ -176,7 +177,9 @@ export class OnlineMatch {
         else this.set({ status: 'disconnected', pending: false, message: 'Esperando al anfitrión…' })
       } else if (packet.event === 'history' && Array.isArray(packet.messages) &&
           packet.messages.length <= chatLimit && packet.messages.every(isChatMessage)) {
-        this.set({ chat: packet.messages })
+        // Initial history is silent. On reconnect, count only missed messages.
+        this.receiveChat(packet.messages, true)
+        this.historyLoaded = true
       } else if (packet.event === 'data' && record(packet.data)) {
         this.receiveState(packet.data)
       }
@@ -187,10 +190,20 @@ export class OnlineMatch {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(data))
   }
 
+  private receiveChat(messages: ChatMessage[], history = false) {
+    const last = this.state.chat.at(-1)?.id ?? 0
+    const fresh = messages.filter(message => message.id > last)
+    const myColor = playerColorFor(this.mode, this.state)
+    const incoming = history && !this.historyLoaded ? 0 : fresh.filter(m => m.color !== myColor).length
+    this.set({
+      chat: history ? messages : [...this.state.chat, ...fresh].slice(-chatLimit),
+      received: this.state.received + incoming,
+    })
+  }
+
   private receiveState(data: Record<string, unknown>) {
     if (data.type === 'chat-messages' && Array.isArray(data.messages) && data.messages.length <= 12 && data.messages.every(isChatMessage)) {
-      const lastId = this.state.chat.at(-1)?.id ?? 0
-      this.set({ chat: [...this.state.chat, ...data.messages.filter(({ id }) => id > lastId)].slice(-chatLimit) })
+      this.receiveChat(data.messages)
       return
     }
     if (data.type !== 'state' || !Array.isArray(data.moves) || data.moves.length > 20000) return

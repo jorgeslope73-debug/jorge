@@ -13,6 +13,7 @@ import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
 import type { SavedGame } from './savedGames'
 import { resumeMode } from './resumeMatch'
 import MatchChat from './MatchChat'
+import { prepareChatSound } from './chatSound'
 import InstallGame from './InstallGame'
 import type { Board3DProps } from './Board3D'
 import { motionDuration } from './boardMotion'
@@ -412,6 +413,7 @@ function useRelayWarmup(inLobby: boolean) {
 }
 
 export default function ChessGame() {
+  useEffect(prepareChatSound, [])
   const [shareOnCreate, setShareOnCreate] = useState(false)
   const [savedGames, setSavedGames] = useState(readSavedGames)
   const [mode, setMode] = useState<MatchMode | null>(() => {
@@ -670,7 +672,7 @@ function Board({ online, warmup, createRoom, shareOnCreate = false, savedGames =
         </div>
 
         <div className={online ? 'chess-layout chess-layout--network' : 'chess-layout'}>
-          {online && <MatchChat messages={online.state.chat} connected={connected} playerColor={playerColor} send={online.sendChat} />}
+          {online && <MatchChat boardRef={boardRef} received={online.state.received} messages={online.state.chat} connected={connected} playerColor={playerColor} send={online.sendChat} />}
           <section aria-label="Partida de ajedrez" className="chess-play">
             <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
