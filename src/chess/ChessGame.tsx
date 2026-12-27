@@ -510,6 +510,19 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const bottomColor = flipped ? 'b' : 'w'
   const showShare = !online || (online.mode.role === 'host' && !online.state.terminal)
   const roomReady = Boolean(online?.state.room)
+  const creatingLink = online?.mode.role === 'host' && !online.mode.resumeRoom &&
+    online.state.status === 'connecting' && !roomReady
+  const linkProgress = creatingLink && (
+    <>
+      <svg width="26" height="26" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+        <circle cx="16" cy="16" r="14" />
+        <path d="M16 5v1 M27 16h-1 M16 27v-1 M5 16h1" />
+        <path className="chess-clock-hand" d="M16 18V8" />
+        <circle cx="16" cy="16" r="1" fill="currentColor" />
+      </svg>
+      Creando link…
+    </>
+  )
   const dialogOpen = dialog !== null && (dialog.type !== 'share' || (roomReady && online?.state.status !== 'error'))
   const myReady = Boolean(online?.state.rematch[playerColor])
   const rivalReady = Boolean(online?.state.rematch[playerColor === 'w' ? 'b' : 'w'])
@@ -603,14 +616,16 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
           <p>Partida en red</p>
           {!online && <InstallGame />}
           {!online && <p className="chess-mobile-invite-note">{status.detail}</p>}
-          {showShare && (
+          {creatingLink ? (
+            <div className="chess-link-progress chess-mobile-share" role="status">{linkProgress}</div>
+          ) : showShare && (
             <button type="button" ref={mobileShareRef} className="chess-control chess-control--primary chess-mobile-share"
               disabled={Boolean(online && !roomReady)}
               onClick={(event) => {
                 if (!online) createRoom?.(true)
                 else showDialog('share', event.currentTarget)
               }}>
-              <Link2 size={17} aria-hidden="true" /> {online?.state.status === 'connecting' && !roomReady ? 'Creando partida…' : 'Compartir partida'}
+              <Link2 size={17} aria-hidden="true" /> Compartir partida
             </button>
           )}
           {!online && savedGames.length > 0 && (
@@ -731,7 +746,9 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
             <div className="chess-controls">
               {online ? (
                 <>
-                  {showShare && online.state.room && (
+                  {creatingLink ? (
+                    <div className="chess-link-progress chess-desktop-share" role="status">{linkProgress}</div>
+                  ) : showShare && online.state.room && (
                     <button type="button" ref={desktopShareRef} className="chess-control chess-control--primary chess-desktop-share" onClick={(event) => showDialog('share', event.currentTarget)}><Link2 size={17} aria-hidden="true" /> Compartir partida</button>
                   )}
                   {(!online.state.terminal && online.state.status === 'error' || online.mode.role === 'guest' && online.state.status === 'disconnected') && (

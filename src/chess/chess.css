@@ -566,6 +566,27 @@ button { font: inherit; }
   padding: 15px 17px 17px;
 }
 
+.chess-link-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid #87683e;
+  border-radius: 8px;
+  background: #30243b;
+  color: #ffda92;
+  font-size: .94rem;
+  font-weight: 650;
+}
+
+.chess-clock-hand { transform-origin: 16px 16px; }
+@keyframes chess-clock-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .chess-clock-hand { animation: chess-clock-turn 1.6s linear infinite; }
+}
+
 .chess-control {
   display: flex;
   min-height: 42px;
