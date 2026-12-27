@@ -566,6 +566,8 @@ button { font: inherit; }
   padding: 15px 17px 17px;
 }
 
+.chess-warmup-error { margin: 8px 0; color: #ffda92; font-size: .9rem; }
+
 .chess-link-progress {
   display: flex;
   align-items: center;
