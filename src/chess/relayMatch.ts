@@ -226,7 +226,7 @@ export class OnlineMatch {
       ? { w: rematch.w === true, b: rematch.b === true }
       : noRematch()
     const waiting = data.waiting === true
-    const message = waiting ? 'Esperando al invitado. Puedes cambiar de aplicación.' :
+    const message = waiting ? 'Esperando al invitado.' :
       data.invalid === true ? 'La jugada no se pudo aplicar. Prueba otra vez.' :
       data.away ? 'Tu rival está ausente. La partida sigue activa.' : ''
     this.set({ status: waiting ? 'waiting' : 'ready', hostColor, round, moves: data.moves,

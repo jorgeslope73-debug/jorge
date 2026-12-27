@@ -279,7 +279,10 @@ function ShareLink({ room, hostColor, resumed }: { room: string; hostColor: Colo
   return (
     <>
       <Dialog.Title>Compartir partida</Dialog.Title>
-      <Dialog.Description>{resumed ? 'Envía este nuevo enlace para continuar desde la posición guardada. ' : ''}{room.startsWith('r_') ? 'Puedes cambiar de aplicación. Tu rival podrá entrar aunque tengas el juego en segundo plano.' : 'Mantén el juego abierto mientras tu rival se conecta.'}</Dialog.Description>
+      <Dialog.Description>
+        {resumed ? 'Envía este nuevo enlace para continuar desde la posición guardada.' : 'Envía el enlace a tu rival.'}
+        {!room.startsWith('r_') && ' Mantén el juego abierto mientras tu rival se conecta.'}
+      </Dialog.Description>
       <a className="chess-control chess-whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden="true" /> Mandar enlace por WhatsApp</a>
       <figure className="chess-share-qr">
         <QRCodeCanvas value={link} size={192} marginSize={4} level="M" role="img" aria-label="Código QR de la partida" />
