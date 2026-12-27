@@ -1,13 +1,14 @@
 import type { Color } from 'chess.js'
 import type { SavedGame } from './savedGames'
 
-export type MatchMode = { role: 'host'; saved?: SavedGame } | { role: 'guest'; room: string; hostColor?: Color }
+export type MatchMode = { role: 'host'; saved?: SavedGame; resumeRoom?: string } | { role: 'guest'; room: string; hostColor?: Color }
 export type MatchStatus = 'connecting' | 'waiting' | 'ready' | 'disconnected' | 'error'
 export type ChatMessage = { id: number; color: Color; text: string }
 type RematchVotes = Record<Color, boolean>
 export const noRematch = (): RematchVotes => ({ w: false, b: false })
 export type MatchState = {
   status: MatchStatus
+  terminal?: boolean
   room: string | null
   hostColor: Color
   moves: string[]

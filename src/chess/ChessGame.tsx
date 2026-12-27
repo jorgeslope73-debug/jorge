@@ -11,6 +11,7 @@ import { initialMatchState, playerColorFor } from './matchState'
 import type { MatchMode, MatchState } from './matchState'
 import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
 import type { SavedGame } from './savedGames'
+import { resumeMode } from './resumeMatch'
 import MatchChat from './MatchChat'
 import InstallGame from './InstallGame'
 import type { Board3DProps } from './Board3D'
@@ -277,7 +278,7 @@ function ShareLink({ room, hostColor, resumed }: { room: string; hostColor: Colo
   return (
     <>
       <Dialog.Title>Compartir partida</Dialog.Title>
-      <Dialog.Description>{resumed ? 'Envía este nuevo enlace para continuar desde la posición guardada. ' : ''}Si compartes por WhatsApp, vuelve al juego y déjalo en pantalla mientras tu rival se conecta.</Dialog.Description>
+      <Dialog.Description>{resumed ? 'Envía este nuevo enlace para continuar desde la posición guardada. ' : ''}{room.startsWith('r_') ? 'Puedes cambiar de aplicación. Tu rival podrá entrar aunque tengas el juego en segundo plano.' : 'Mantén el juego abierto mientras tu rival se conecta.'}</Dialog.Description>
       <a className="chess-control chess-whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden="true" /> Mandar enlace por WhatsApp</a>
       <figure className="chess-share-qr">
         <QRCodeCanvas value={link} size={192} marginSize={4} level="M" role="img" aria-label="Código QR de la partida" />
@@ -355,7 +356,10 @@ function NetworkGame({ mode, leave, shareOnCreate, onSave }: { mode: MatchMode; 
   }, [mode, attempt])
 
   return <Board shareOnCreate={shareOnCreate} online={{
-    mode, state, leave,
+    mode, state, leave: () => {
+      if (session.current && 'leaveRoom' in session.current) session.current.leaveRoom()
+      leave()
+    },
     play: (move) => session.current?.play(move),
     sendChat: (text) => session.current?.sendChat(text) ?? false,
     requestRematch: () => session.current?.requestRematch() ?? false,
@@ -380,15 +384,17 @@ export default function ChessGame() {
   const [mode, setMode] = useState<MatchMode | null>(() => {
     const params = new URLSearchParams(window.location.search)
     const room = params.get('partida')
-    return room === null ? null : { role: 'guest', room, hostColor: params.get('anfitrion') === 'b' ? 'b' : 'w' }
+    return room === null ? (import.meta.env.VITE_CHESS_RELAY ? resumeMode() : null) : { role: 'guest', room, hostColor: params.get('anfitrion') === 'b' ? 'b' : 'w' }
   })
 
   function leave() {
     const url = new URL(window.location.href)
     url.searchParams.delete('partida')
+    url.searchParams.delete('reanudar')
     url.searchParams.delete('anfitrion')
     window.history.replaceState(null, '', url)
     setShareOnCreate(false)
+    setSavedGames(readSavedGames())
     setMode(null)
   }
 
@@ -473,7 +479,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   // The home screen gets the flyover as soon as the 3D board is ready. A fresh
   // host can also see it before the opponent joins, after closing the share dialog.
   // Wait for a guest's confirmed position to avoid flying over a resumed game.
-  const introPositionReady = !online || connected || (online.mode.role === 'host' && !online.mode.saved)
+  const introPositionReady = !online || connected || (online.mode.role === 'host' && !online.mode.saved && !online.mode.resumeRoom)
   const introRound = introPositionReady && dialog?.type !== 'share' && moves.length === 0 && !flatReady &&
     introFinishedRound !== round && !prefersReducedMotion() ? round : null
   const keepBoardPreview = !online && !flatReady
@@ -502,7 +508,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
   const files = flipped ? 'hgfedcba' : 'abcdefgh'
   const topColor = flipped ? 'w' : 'b'
   const bottomColor = flipped ? 'b' : 'w'
-  const showShare = !online || online.mode.role === 'host'
+  const showShare = !online || (online.mode.role === 'host' && !online.state.terminal)
   const roomReady = Boolean(online?.state.room)
   const dialogOpen = dialog !== null && (dialog.type !== 'share' || (roomReady && online?.state.status !== 'error'))
   const myReady = Boolean(online?.state.rematch[playerColor])
@@ -725,10 +731,10 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
             <div className="chess-controls">
               {online ? (
                 <>
-                  {online.mode.role === 'host' && online.state.room && (
+                  {showShare && online.state.room && (
                     <button type="button" ref={desktopShareRef} className="chess-control chess-control--primary chess-desktop-share" onClick={(event) => showDialog('share', event.currentTarget)}><Link2 size={17} aria-hidden="true" /> Compartir partida</button>
                   )}
-                  {(online.state.status === 'error' || online.mode.role === 'guest' && online.state.status === 'disconnected') && (
+                  {(!online.state.terminal && online.state.status === 'error' || online.mode.role === 'guest' && online.state.status === 'disconnected') && (
                     <button type="button" className="chess-control" onClick={online.retry}><RotateCcw size={17} aria-hidden="true" /> Reintentar conexión</button>
                   )}
                   {moves.length > 0 && !over && (
@@ -781,7 +787,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
             ) : dialog?.type === 'leave' && online ? (
               <>
                 <Dialog.Title>Salir de la partida en red</Dialog.Title>
-                <Dialog.Description>{online.mode.role === 'host' ? 'Tu rival se desconectará y este enlace dejará de funcionar.' : 'Puedes volver a conectarte con el enlace mientras el anfitrión mantenga abierta la partida.'}</Dialog.Description>
+                <Dialog.Description>{online.state.terminal ? 'Volverás a la pantalla de inicio.' : online.mode.role === 'host' ? 'Tu rival se desconectará y este enlace dejará de funcionar.' : 'Puedes volver con el mismo enlace desde este navegador mientras la sala siga activa.'}</Dialog.Description>
                 {saveable && <button type="button" className="chess-control chess-control--primary" onClick={() => saveSnapshot(true)}><Save size={17} aria-hidden="true" /> Guardar y salir</button>}
                 {savedMessage && !savedMessage.ok && <p className="chess-save-error" role="alert">{savedMessage.text}</p>}
                 <div className="chess-dialog-actions">
