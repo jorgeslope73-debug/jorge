@@ -40,7 +40,7 @@ function crest() {
 
 export function openingKnight(icon: HTMLImageElement) {
   const renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-  renderer.setSize(480, 640, false)
+  renderer.setSize(648, 864, false)
   const scene = new Scene()
   const camera = new OrthographicCamera(-159, 159, 212, -212, 1, 1500)
   camera.position.set(0, 52, 1000)

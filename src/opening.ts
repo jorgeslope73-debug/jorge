@@ -153,7 +153,8 @@ export function opening(start: () => void) {
       canvas.width = w
       canvas.height = h
     }
-    const scale = Math.min(w / 1040, h / 760, ratio) * (.93 + .07 * ease(t / 2.2))
+    const fit = Math.min(w / 1040, h / 760, ratio)
+    const scale = fit * (.93 + .07 * ease(t / 2.2))
     ctx.setTransform(scale, 0, 0, scale, w / 2, h / 2)
     ctx.clearRect(-w / scale, -h / scale, 2 * w / scale, 2 * h / scale)
     const lift = knight ? 212 : 0
@@ -162,6 +163,13 @@ export function opening(start: () => void) {
       const opacity = ease((t - revealed) / .48) * (1 - ease((t - cue) / .58))
       if (opacity > 0) {
         ctx.globalAlpha = opacity
+        // Enlarge only the knight and its halo, keeping the foot above CHESS.
+        // Use the final viewport fit so the zoom stays steady during the reveal.
+        const zoom = Math.min(2.32, Math.max(1, (h / fit / 2 - 120) / 370))
+        ctx.save()
+        ctx.translate(0, 52 + 24 * (1 - opacity))
+        ctx.scale(zoom, zoom)
+        ctx.translate(0, -64)
         const glow = ctx.createRadialGradient(0, -102, 0, 0, -102, 265)
         glow.addColorStop(0, '#ffb34e47')
         glow.addColorStop(1, '#ffb34e00')
@@ -169,10 +177,13 @@ export function opening(start: () => void) {
         ctx.fillRect(-265, -367, 530, 530)
         try {
           const image = knight.frame(ease(t / 2.7))
-          ctx.drawImage(image, -156, -328 + 24 * (1 - opacity), 312, 416)
+          ctx.imageSmoothingQuality = 'high'
+          ctx.drawImage(image, -156, -328, 312, 416)
         } catch {
           knight.dispose()
           knight = undefined
+        } finally {
+          ctx.restore()
         }
       }
     }
