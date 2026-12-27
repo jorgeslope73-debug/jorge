@@ -52,10 +52,18 @@ function horse() {
   shape.quadraticCurveTo(.29, .68, .25, .40)
   shape.quadraticCurveTo(.27, .27, .21, .19)
   shape.closePath()
-  return new ExtrudeGeometry(shape, {
+  const head = new ExtrudeGeometry(shape, {
     depth: .28, bevelEnabled: true, bevelSize: .025, bevelThickness: .022,
     bevelSegments: 2, curveSegments: 12, steps: 1,
   }).translate(0, 0, -.14)
+  // Round the shading on both flat cheeks without changing the silhouette.
+  const { position, normal } = head.attributes
+  for (let i = 0; i < position.count; i++) {
+    if (Math.abs(normal.getZ(i)) < .999) continue
+    normal.setXYZ(i, 1.45 * position.getX(i), 1.25 * (position.getY(i) - .55), normal.getZ(i))
+  }
+  head.normalizeNormals()
+  return head
 }
 
 // The head is a carved 3D mitre with an unmistakable diagonal opening.

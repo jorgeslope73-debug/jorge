@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
 import {
+  DepthTexture, HalfFloatType, LinearMipmapLinearFilter, ShaderMaterial, WebGLRenderTarget,
   ACESFilmicToneMapping, AmbientLight, BackSide, BoxGeometry, CanvasTexture, CircleGeometry,
   Color as ThreeColor, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Raycaster,
@@ -97,7 +98,97 @@ function outlineMaterial(color: string) {
   return material
 }
 
+// One depth-aware lens pass, used only while the capture camera is close.
+class CaptureFocus {
+  private backdrop = new ThreeColor(0x362e46) // Compensate for tone mapping in the lens pass.
+  private target = new WebGLRenderTarget(1, 1, {
+    type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter,
+    depthTexture: new DepthTexture(1, 1),
+  })
+  private uniforms = {
+    picture: { value: this.target.texture },
+    depths: { value: this.target.depthTexture },
+    planes: { value: new Vector2() },
+    focus: { value: new Vector2() },
+    blur: { value: new Vector2() },
+  }
+  private lens = new ShaderMaterial({
+    uniforms: this.uniforms, depthTest: false, depthWrite: false,
+    vertexShader: `
+      varying vec2 coord;
+      void main() {
+        coord = uv;
+        gl_Position = vec4(position.xy, 0., 1.);
+      }`,
+    fragmentShader: `
+      uniform sampler2D picture, depths;
+      uniform vec2 planes, focus, blur;
+      varying vec2 coord;
+      float distanceAt(vec2 p) {
+        float z = texture2D(depths, p).x;
+        return planes.x * planes.y / mix(planes.y, planes.x, z);
+      }
+      void main() {
+        float depth = distanceAt(coord);
+        float offset = max(focus.x - depth, depth - focus.y);
+        float radius = smoothstep(0., 1.65, offset);
+        float lod = max(0., log2(max(1., radius * blur.x * float(textureSize(picture, 0).x) * .24)));
+        vec3 color = textureLod(picture, coord, lod).rgb;
+        float weight = 1.;
+        if (radius > .015) {
+          // A spiral disc. Reject focused foreground samples to avoid halos.
+          vec2 dir = vec2(1., 0.);
+          for (int i = 0; i < 24; i++) {
+            dir = mat2(-.73737, .67549, -.67549, -.73737) * dir;
+            vec2 p = coord + dir * blur * radius * sqrt((float(i) + .5) / 24.);
+            float w = depth > focus.y ? smoothstep(focus.y, focus.y + .4, distanceAt(p)) : 1.;
+            color += textureLod(picture, p, lod).rgb * w;
+            weight += w;
+          }
+        }
+        gl_FragColor = vec4(color / weight, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  private quad = new Mesh(new PlaneGeometry(2, 2), this.lens)
+  private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  private size = new Vector2()
+
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, strength: number,
+    attacker: Vector3, defender: Vector3) {
+    const size = renderer.getDrawingBufferSize(this.size)
+    size.multiplyScalar(Math.min(1, 1080 / Math.max(size.x, size.y))).floor()
+    this.target.setSize(size.x, size.y)
+    this.uniforms.planes.value.set(camera.near, camera.far)
+    const radius = Math.min(size.x, size.y) * .023 * strength
+    this.uniforms.blur.value.set(radius / size.x, radius / size.y)
+    const background = scene.background
+    renderer.setRenderTarget(this.target)
+    scene.background = this.backdrop
+    try {
+      renderer.render(scene, camera)
+    } finally {
+      scene.background = background
+      renderer.setRenderTarget(null)
+    }
+    // Project the centres of both pieces onto the optical axis, including jumps.
+    const m = camera.matrixWorldInverse.elements
+    const depth = (p: Vector3) => -(m[2] * p.x + m[6] * (p.y + .48) + m[10] * p.z + m[14])
+    const a = depth(attacker), b = depth(defender)
+    this.uniforms.focus.value.set(Math.min(a, b) - .42, Math.max(a, b) + .42)
+    renderer.render(this.quad, this.camera)
+  }
+
+  dispose() {
+    this.target.dispose()
+    this.lens.dispose()
+    this.quad.geometry.dispose()
+  }
+}
+
 class ChessScene {
+  private captureFocus?: CaptureFocus
   private renderer: WebGLRenderer
   private surface: HTMLDivElement
   private finish: (id: string) => void
@@ -110,9 +201,12 @@ class ChessScene {
   private models = makePieceGeometries()
   private modelGeometry = this.models.relief
   private introGeometry = this.models.flight
+  private lightDirection = new Vector3()
+  private rimLight = new DirectionalLight('#d4e4ff', 1.15)
+  private softLight = new DirectionalLight('#fff0d6', .74)
   private pieceMaterial = {
-    w: new MeshStandardMaterial({ color: '#d1b991', roughness: .48, metalness: .02 }),
-    b: new MeshStandardMaterial({ color: '#555b69', roughness: .40, metalness: .04 }),
+    w: new MeshStandardMaterial({ color: '#ecd5ab', roughness: .31, metalness: 0 }),
+    b: new MeshStandardMaterial({ color: '#41465a', roughness: .28, metalness: .05 }),
   }
   private outlineMaterial = { w: outlineMaterial('#69533f'), b: outlineMaterial('#252734') }
   private ghostMaterial = {
@@ -188,13 +282,14 @@ class ChessScene {
     renderer.domElement.addEventListener('webglcontextlost', this.contextLost)
     surface.appendChild(renderer.domElement)
 
-    const hemi = new HemisphereLight('#fbf8ff', '#9c98ad', 1.32)
+    const hemi = new HemisphereLight('#f6f4ff', '#b69e99', .92)
     this.scene.add(hemi, new AmbientLight('#ffffff', .20))
-    const key = new DirectionalLight('#fff1dd', 2.05)
+    const key = new DirectionalLight('#ffe8ca', 2.55)
     key.position.set(-5, 10, 5)
     key.castShadow = true
     key.shadow.mapSize.set(1024, 1024)
-    key.shadow.intensity = .58
+    key.shadow.intensity = .78
+    key.shadow.radius = 2.2
     key.shadow.camera.left = -6
     key.shadow.camera.right = 6
     key.shadow.camera.top = 6
@@ -204,11 +299,7 @@ class ChessScene {
     key.shadow.normalBias = .018
     key.shadow.bias = -.00012
     this.scene.add(key)
-    const fill = new DirectionalLight('#dce6ff', 1.05)
-    fill.position.set(6, 6, -7)
-    const front = new DirectionalLight('#ffffff', .72)
-    front.position.set(0, 5, 9)
-    this.scene.add(fill, front)
+    this.scene.add(this.rimLight, this.softLight)
 
     const base = new Mesh(this.frameGeometry, this.frameMaterial)
     base.position.y = -.20
@@ -219,7 +310,7 @@ class ChessScene {
     this.scene.add(rim)
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
-        const material = new MeshStandardMaterial({ color: (row + col) % 2 === 0 ? light : dark, roughness: .76 })
+        const material = new MeshStandardMaterial({ color: (row + col) % 2 === 0 ? light : dark, roughness: .54 })
         const tile = plane(this.tileGeometry, material)
         tile.position.set(col - 3.5, 0, row - 3.5)
         tile.receiveShadow = true
@@ -431,6 +522,16 @@ class ChessScene {
     this.raf = requestAnimationFrame(this.render)
   }
 
+  private lightShot(yaw: number, close: number) {
+    // Cross-light the close-up from opposite sides of the lens. Blend back
+    // to fixed board lighting so the pieces stay readable between turns.
+    const sin = Math.sin(yaw), cos = Math.cos(yaw)
+    this.rimLight.position.set(6, 6, -7).lerp(this.lightDirection.set(7 * cos - 6 * sin, 3, -7 * sin - 6 * cos), close)
+    this.softLight.position.set(0, 5, 9).lerp(this.lightDirection.set(-6 * cos + 8 * sin, 4, 6 * sin + 8 * cos), close)
+    this.rimLight.intensity = 1.15 + 1.6 * close
+    this.softLight.intensity = .74 + .65 * close
+  }
+
   private render = (time: number) => {
     this.raf = 0
     if (this.disposed || this.failed || !this.state) return
@@ -520,6 +621,7 @@ class ChessScene {
         const climb = smooth((progress - .14) / .86)
         const angle = 72 * (1 - climb) * Math.PI / 180
         const azimuth = (-49 * (1 - glide) + 24 * Math.sin(Math.PI * progress)) * Math.PI / 180
+        this.lightShot(azimuth, 1 - climb)
         const target = new Vector3(1.7 * (1 - glide), .20 * (1 - climb), 2.45 * (1 - glide))
         this.camera.up.set(0, 1, 0)
         this.camera.position.set(
@@ -541,6 +643,7 @@ class ChessScene {
         const halfShot = Math.max(1.12 + .45 * jump, .56 * separation + .75)
         viewSize += (halfShot - viewSize) * dive
         const yaw = this.captureYaw * dive
+        this.lightShot(yaw, dive)
         const tilt = this.captureTilt * Math.PI / 180 * dive
         const radius = viewSize / (.0003 + .32 * dive)
         const sin = Math.sin(yaw), cos = Math.cos(yaw)
@@ -555,6 +658,7 @@ class ChessScene {
         camera.lookAt(target)
         camera.updateProjectionMatrix()
       } else {
+        this.lightShot(0, 0)
         // Exact overhead for ordinary moves and after the capture cinematic.
         this.camera.position.set(0, 13, 0)
         this.camera.up.set(0, 0, -1)
@@ -574,7 +678,14 @@ class ChessScene {
       this.camera.top = halfHeight
       this.camera.bottom = -halfHeight
       this.camera.updateProjectionMatrix()
-      this.renderer.render(this.scene, camera)
+      if (camera === this.closeCamera && dive > .35 && attacker &&
+          (this.renderer.extensions?.has('EXT_color_buffer_float') || this.renderer.extensions?.has('EXT_color_buffer_half_float'))) {
+        this.captureFocus ??= new CaptureFocus()
+        this.captureFocus.render(this.renderer, this.scene, this.closeCamera, smooth((dive - .35) / .65),
+          attacker.mesh.position, this.capturePosition)
+      } else {
+        this.renderer.render(this.scene, camera)
+      }
       if (firstMotionFrame) this.animationStart = performance.now()
       if (firstIntroFrame) {
         // The first draw may compile shaders. Start counting only once drawn.
@@ -641,6 +752,7 @@ class ChessScene {
     this.scene.traverse(object => {
       if (object instanceof DirectionalLight) object.shadow.map?.dispose()
     })
+    this.captureFocus?.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
