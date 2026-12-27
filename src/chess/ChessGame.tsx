@@ -520,7 +520,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
         <path className="chess-clock-hand" d="M16 18V8" />
         <circle cx="16" cy="16" r="1" fill="currentColor" />
       </svg>
-      Creando link…
+      <span>Conectando con el servidor…<small>Espera un momento para crear la partida.</small></span>
     </>
   )
   const dialogOpen = dialog !== null && (dialog.type !== 'share' || (roomReady && online?.state.status !== 'error'))
@@ -741,7 +741,7 @@ function Board({ online, createRoom, shareOnCreate = false, savedGames = [], res
               </div>
             </div>
 
-            {online && <p className="chess-network-status" role="status">{connectionText(online)}</p>}
+            {online && !creatingLink && <p className="chess-network-status" role="status">{connectionText(online)}</p>}
 
             <div className="chess-controls">
               {online ? (

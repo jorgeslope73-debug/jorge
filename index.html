@@ -17,8 +17,8 @@
     <meta name="twitter:title" content="Ajedrez online" />
     <meta name="twitter:description" content="Juega al ajedrez online con otro amigo." />
     <title>Ajedrez online</title>
-    <script type="module" crossorigin src="./assets/index-uBwg66Sa.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DZ46hSqw.css">
+    <script type="module" crossorigin src="./assets/index-lu866qoq.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-pSTGqCen.css">
   </head>
   <body>
     <div id="root"></div>
@@ -30,7 +30,7 @@
         color:#ffe1a0; font:500 14px/1.45 system-ui; opacity:0; transition:opacity .22s;
       }
       .relay-wait.visible { opacity:1 }
-      .relay-wait small { display:block; color:#eee6f3; font-size:12px }
+      .relay-wait small { display:block; color:#eee6f3; font-size:13px; text-wrap:balance }
       .relay-wait svg { display:block; margin:0 auto 6px }
       .relay-wait path { transform-origin:12px 12px; animation:relay-hand 1.6s linear infinite }
       @keyframes relay-hand { to { transform:rotate(360deg) } }
@@ -49,7 +49,7 @@
           const notice = document.createElement('div')
           notice.className = 'relay-wait'
           notice.setAttribute('role','status')
-          notice.innerHTML = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 14V5"/></svg>Conectando con el servidor…<small>Espera unos segundos</small>'
+          notice.innerHTML = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 14V5"/></svg>Conectando con el servidor…<small>Espera un momento para crear la partida.</small>'
           frame.append(notice)
           buttons.forEach(b => b.disabled = true)
           const reveal = setTimeout(() => notice.classList.add('visible'), 350)
