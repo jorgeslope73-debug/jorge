@@ -1,4 +1,4 @@
-"""One in-memory two-player channel per invitation. No game or chat history."""
+"""WebSocket entry point with compatibility for existing peer-managed games."""
 import asyncio
 import hashlib
 import json
@@ -10,6 +10,8 @@ from http import HTTPStatus
 
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
+
+import matches
 
 
 @dataclass
@@ -45,6 +47,9 @@ async def session(ws):
     role, key = first.get('role'), first.get('key')
     if role not in ('host', 'guest') or not isinstance(key, str) or not re.fullmatch('[a-f0-9-]{32,64}', key):
         return
+    if (role == 'host' and first.get('version') == 2) or (role == 'guest' and
+            isinstance(first.get('room'), str) and first['room'] not in rooms):
+        return await matches.play(ws, first, role, key)
     if role == 'host':
         code = 'r_' + hashlib.sha256(key.encode()).hexdigest()[:40]
         if code not in rooms and len(rooms) >= 500:
@@ -116,6 +121,8 @@ async def handle(ws):
 
 
 async def main():
+    # Fail the deployment before it serves invitations if storage is unreachable.
+    await matches.store.ping()
     async with serve(handle, '0.0.0.0', int(os.getenv('PORT','8080')),
                      origins=['https://jorgeslope73-debug.github.io'], process_request=health,
                      max_size=262144, max_queue=8, compression=None, close_timeout=3,
