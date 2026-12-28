@@ -1,26 +1,20 @@
 <!doctype html>
 <html lang="es">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#18151f" />
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./assets/knight-180.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./assets/knight-192.png" />
-    <meta name="apple-mobile-web-app-title" content="Ajedrez" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="description" content="Juega al ajedrez online con otro amigo." />
-    <meta property="og:title" content="Ajedrez online" />
-    <meta property="og:description" content="Juega al ajedrez online con otro amigo." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:title" content="Ajedrez online" />
-    <meta name="twitter:description" content="Juega al ajedrez online con otro amigo." />
-    <title>Ajedrez online</title>
-    <script type="module" crossorigin src="./assets/index-DDIhJOfC.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-hnfAx-jF.css">
-  </head>
-  <body>
-    <div id="root"></div>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18151f">
+  <meta name="description" content="Juega al ajedrez online con otro amigo.">
+  <title>CHESS · Ajedrez online</title>
+  <link rel="icon" href="../CHESS/assets/knight-192.png">
+  <style>body{display:grid;place-items:center;min-height:100svh;margin:0;background:#18151f;color:#ffe0a6;font:1rem system-ui}a{color:inherit}</style>
+</head>
+<body>
+  <a id="game" href="../CHESS/">Abrir CHESS</a>
+  <script>
+    const game = document.getElementById('game')
+    game.href += location.search + location.hash
+    location.replace(game.href)
+  </script>
+</body>
 </html>
