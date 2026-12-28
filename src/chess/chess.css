@@ -913,3 +913,10 @@ button { font: inherit; }
 .public-colors [aria-pressed=true] { border-color:#efc581; color:#ffe3b0; background:#463446; }
 .public-dialog .public-create { color:#281c28; background:#f6d395; }
 .public-dialog .public-create:hover:not(:disabled) { background:#ffe5b6; }
+
+.chess-alias { flex: 0 1 auto; min-width: 0; max-width: min(45%, 15rem); line-height: 1.2; }
+.chess-alias bdi { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .88rem; font-weight: 600; color: #ffdda6; }
+.chess-alias small { display: block; color: var(--chess-muted); font-size: .71rem; margin-top: 2px; white-space: nowrap; }
+.chess-alias-edit { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-inline: -7px; color: var(--chess-muted); border: none; background: transparent; cursor: pointer; }
+.chess-alias-edit:hover, .chess-alias-edit:focus-visible { color: #ffdda6; }
+.chess-player:has(.chess-alias) .chess-captures { flex: 1 1 32px; min-width: 20px; }

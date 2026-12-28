@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js'
 import type { Move } from 'chess.js'
 import { forget, playerKey, remember, validRoom } from './resumeMatch'
-import { initialMatchState, noRematch, playerColorFor } from './matchState'
+import { validAlias, initialMatchState, noRematch, playerColorFor } from './matchState'
 import type { ChatMessage, MatchMode, MatchState } from './matchState'
 export type { ChatMessage, MatchMode, MatchState } from './matchState'
 
@@ -140,6 +140,7 @@ export class OnlineMatch {
       const mode = this.mode
       this.send({ version: 2, role: mode.role, key: this.key,
         room: mode.role === 'guest' ? mode.room : undefined,
+        alias: mode.role === 'guest' && !this.registered ? mode.alias : undefined,
         publicAlias: mode.role === 'host' ? mode.publicAlias : undefined,
         resume: this.registered || (mode.role === 'host' && Boolean(mode.resumeRoom)),
         moves: mode.role === 'host' && !this.registered ? mode.saved?.moves : undefined,
@@ -226,13 +227,23 @@ export class OnlineMatch {
     const votes = rematchSupported && record(rematch) && position.isGameOver()
       ? { w: rematch.w === true, b: rematch.b === true }
       : noRematch()
+    const hostAlias = validAlias(data.hostAlias) ? data.hostAlias : this.state.publicAlias
+    const guestAlias = validAlias(data.guestAlias) ? data.guestAlias : undefined
     const waiting = data.waiting === true
     const message = waiting ? (this.state.publicAlias ? 'Sala pública · ' + this.state.publicAlias + ' · Esperando rival…' : 'Esperando al invitado.') :
       data.invalid === true ? 'La jugada no se pudo aplicar. Prueba otra vez.' :
       data.away ? 'Tu rival está ausente. La partida sigue activa.' : ''
     this.set({ status: waiting ? 'waiting' : 'ready', hostColor, round, moves: data.moves,
+      myAlias: this.mode.role === 'host' ? hostAlias : guestAlias,
+      rivalAlias: this.mode.role === 'host' ? guestAlias : hostAlias,
       pending, rematchSupported, rematch: votes, message })
     remember(this.mode, this.key, this.state)
+  }
+
+  setAlias(alias: string) {
+    if (this.socket?.readyState !== WebSocket.OPEN || (alias && !validAlias(alias))) return false
+    this.send({ type: 'alias', alias })
+    return true
   }
 
   requestRematch() {

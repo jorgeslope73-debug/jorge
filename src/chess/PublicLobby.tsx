@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Globe, Plus, X } from 'lucide-react'
-import type { MatchMode } from './matchState'
+import { validAlias, type MatchMode } from './matchState'
 import { validRoom } from './resumeMatch'
 
 type Entry = { alias: string; hostColor: 'w' | 'b'; room: string | null }
@@ -14,7 +14,7 @@ function DirectoryPanel({ start }: { start: Start }) {
   const [alias, setAlias] = useState('')
   const [color, setColor] = useState<'w' | 'b'>('w')
   const name = alias.trim()
-  const valid = /^[\p{L}\p{N}_. -]{1,20}$/u.test(name)
+  const valid = validAlias(name)
   useEffect(() => {
     let closed = false
     let retry = 0
@@ -57,7 +57,7 @@ function DirectoryPanel({ start }: { start: Start }) {
         <span aria-hidden="true">{hostColor === 'w' ? '♞' : '♘'}</span>
         <div><strong>{alias}</strong>{room && <small>Jugarás con {hostColor === 'w' ? 'negras' : 'blancas'}</small>}</div>
         {room && validRoom.test(room)
-          ? <button className="chess-control" aria-label={`Unirse a ${alias}`} onClick={() => start({ role: 'guest', room, hostColor })}>Unirse</button>
+          ? <button className="chess-control" aria-label={`Unirse a ${alias}`} disabled={!!name && !valid} onClick={() => start({ role: 'guest', room, hostColor, alias: name || undefined })}>Unirse</button>
           : <small>Jugando</small>}
       </div>)}
     </div>
@@ -65,7 +65,7 @@ function DirectoryPanel({ start }: { start: Start }) {
       event.preventDefault()
       if (list && valid) start({ role: 'host', publicAlias: name, hostColor: color })
     }}>
-      <label htmlFor="public-alias">Tu alias público</label>
+      <label htmlFor="public-alias">Tu alias · opcional para unirte</label>
       <input id="public-alias" autoComplete="off" maxLength={20} placeholder="Escribe un apodo" required value={alias} onChange={event => setAlias(event.target.value)} />
       {alias && !valid && <small>Usa letras, números, espacios, puntos o guiones.</small>}
       <div className="public-colors">{(['w', 'b'] as const).map(c =>
@@ -73,7 +73,7 @@ function DirectoryPanel({ start }: { start: Start }) {
           {c === 'w' ? '♔ Blancas' : '♚ Negras'}
         </button>)}</div>
       <button className="chess-control public-create" disabled={!list || !valid}><Plus size={17}/>Crear partida pública</button>
-      <small>Cualquiera podrá ver tu alias y unirse mientras haya una plaza libre.</small>
+      <small>Al crear una partida, tu alias será público. Si te unes, solo lo verá tu rival.</small>
     </form>
   </>
 }

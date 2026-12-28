@@ -2,12 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { Chess } from 'chess.js'
 import type { Color, Move, PieceSymbol, Square } from 'chess.js'
-import { ChevronRight, ExternalLink, FolderOpen, Link2, MessageCircle, Play, RotateCcw, Save, Users } from 'lucide-react'
+import { Pencil, ChevronRight, ExternalLink, FolderOpen, Link2, MessageCircle, Play, RotateCcw, Save, Users } from 'lucide-react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { QRCodeCanvas } from 'qrcode.react'
 import type { OnlineMatch } from './onlineMatch'
 import type { OnlineMatch as RelayMatch } from './relayMatch'
-import { initialMatchState, playerColorFor } from './matchState'
+import { validAlias, initialMatchState, playerColorFor } from './matchState'
 import type { MatchMode, MatchState } from './matchState'
 import { readSavedGames, saveLocalGame, deleteLocalGame } from './savedGames'
 import type { SavedGame } from './savedGames'
@@ -44,6 +44,7 @@ type OnlineBoard = {
   mode: MatchMode
   state: MatchState
   play: (move: Move) => void
+  setAlias?: (name: string) => boolean
   sendChat: (text: string) => boolean
   requestRematch: () => boolean
   retry: () => void
@@ -227,15 +228,51 @@ function describeMove(move: Move, playerColor: Color) {
   return `${who}: ${pieceNames[move.piece]} ${move.from} → ${move.to}${capture}${promotion}`
 }
 
-function Player({ color, active, moves, isYou }: { color: Color; active: boolean; moves: Move[]; isYou: boolean }) {
+function AliasEditor({ alias, save }: { alias?: string; save: (name: string) => boolean }) {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [error, setError] = useState(false)
+  const trimmed = name.trim()
+  const valid = !trimmed || validAlias(trimmed)
+  return <Dialog.Root open={open} onOpenChange={next => {
+    if (next) { setName(alias ?? ''); setError(false) }
+    setOpen(next)
+  }}>
+    <Dialog.Trigger className="chess-alias-edit" aria-label="Editar mi alias" title="Editar mi alias"><Pencil size={14}/></Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="chess-dialog-overlay" />
+      <Dialog.Content className="chess-dialog public-dialog">
+        <Dialog.Title>Mi alias</Dialog.Title>
+        <Dialog.Description>Tu rival lo verá encima del tablero. Déjalo vacío para ocultarlo.</Dialog.Description>
+        <form onSubmit={event => {
+          event.preventDefault()
+          if (!valid) return
+          if (save(trimmed)) setOpen(false)
+          else setError(true)
+        }}>
+          <input aria-label="Mi alias" value={name} onChange={event => setName(event.target.value)} maxLength={20} autoComplete="off" placeholder="Tu apodo" />
+          {!valid && <small>Usa letras, números, espacios, puntos o guiones.</small>}
+          {error && <small role="alert">No se pudo enviar. Vuelve a intentarlo.</small>}
+          <button disabled={!valid} className="chess-control public-create">Guardar alias</button>
+          <Dialog.Close type="button" className="chess-control">Cancelar</Dialog.Close>
+        </form>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+}
+
+function Player({ color, active, moves, isYou, alias, setAlias }: { alias?: string; setAlias?: OnlineBoard['setAlias']; color: Color; active: boolean; moves: Move[]; isYou: boolean }) {
   const capturedColor = color === 'w' ? 'b' : 'w'
   const captures = moves.flatMap((move) => move.color === color && move.captured ? [move.captured] : [])
   return (
     <div className="chess-player">
       <span className="chess-player-icon"><Piece color={color} type="k" /></span>
-      <span className={isYou ? 'chess-player-name chess-player-name--self' : 'chess-player-name'}>
+      {alias ? <span className="chess-alias" title={alias}>
+        <bdi>{alias}</bdi><small>{isYou ? 'Tú · ' : ''}{colorNames[color]}</small>
+      </span> : <span className={isYou ? 'chess-player-name chess-player-name--self' : 'chess-player-name'}>
         {isYou && <span className="chess-player-you">Tú · </span>}{colorNames[color]}
-      </span>
+      </span>}
+      {setAlias && <AliasEditor alias={alias} save={setAlias} />}
       {captures.length > 0 && (
         <span className="chess-captures" role="img" aria-label={`${colorNames[color]} han capturado ${captures.map((piece) => pieceNames[piece]).join(', ')}`}>
           {captures.map((piece, index) => <Piece color={capturedColor} type={piece} key={index} />)}
@@ -366,6 +403,9 @@ function NetworkGame({ mode, leave, shareOnCreate, onSave }: { mode: MatchMode; 
       leave()
     },
     play: (move) => session.current?.play(move),
+    setAlias: state.room?.startsWith('r_') && (state.status === 'ready' || state.status === 'waiting') &&
+      !(state.publicAlias && mode.role === 'host')
+      ? name => !!session.current && 'setAlias' in session.current && session.current.setAlias(name) : undefined,
     sendChat: (text) => session.current?.sendChat(text) ?? false,
     requestRematch: () => session.current?.requestRematch() ?? false,
     retry: () => {
@@ -683,7 +723,7 @@ function Board({ online, start, recent, warmup, createRoom, shareOnCreate = fals
         <div className={online ? 'chess-layout chess-layout--network' : 'chess-layout'}>
           {online && <MatchChat boardRef={boardRef} received={online.state.received} messages={online.state.chat} connected={connected} playerColor={playerColor} send={online.sendChat} />}
           <section aria-label="Partida de ajedrez" className="chess-play">
-            <Player color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
+            <Player alias={online?.state.rivalAlias} color={topColor} active={connected && !over && !online.state.pending && turn === topColor} moves={history} isYou={topColor === playerColor} />
             <div className="chess-board-stage">
               <div className={myTurn ? 'chess-board-frame chess-board-frame--my-turn' : 'chess-board-frame'} data-motion={motion && flatReady ? String(moves.length % 2) : undefined}
                 data-flat-motion={motion && flatReady ? true : undefined}
@@ -762,7 +802,7 @@ function Board({ online, start, recent, warmup, createRoom, shareOnCreate = fals
               </div>
             </div>
 
-            <Player color={bottomColor} active={connected && !over && !online.state.pending && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
+            <Player alias={online?.state.myAlias} setAlias={online?.setAlias} color={bottomColor} active={connected && !over && !online.state.pending && turn === bottomColor} moves={history} isYou={bottomColor === playerColor} />
             {showFeedback && (
               <div ref={feedbackRef} tabIndex={-1} className={`chess-board-feedback ${statusClass}`} role="status" aria-atomic="true">
                 <div className="chess-feedback-heading">
