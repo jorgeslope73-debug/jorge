@@ -26,6 +26,7 @@ class Channel:
     chat: list = field(default_factory=list)
     deadline: float = 0
     listing: dict | None = None
+    next_game: dict | None = None
 
 
 # Render runs one WebSocket worker. Release sockets and chat when both leave.
@@ -111,13 +112,6 @@ def action(state, color, data):
     if not state['guest'] or data.get('round') != state['round']:
         return False
     board = position(state['moves'])
-    if data.get('type') == 'rematch':
-        if not finished(board):
-            return False
-        state['rematch'][color] = True
-        if all(state['rematch'].values()):
-            state.update(moves=[], finished=False, round=state['round'] + 1, rematch={'w': False, 'b': False})
-        return True
     if (data.get('revision') != len(state['moves']) or len(state['moves']) >= MAX_PLIES
             or board.turn != (color == 'w') or finished(board)):
         return False
@@ -153,14 +147,24 @@ async def publish(channel, state, invalid=None, recipient=None):
 
 
 async def save(key, channel, state):
-    # Only unmatched invitations and completed games expire. Redis SET
-    # without EX also removes the old invitation TTL when the guest joins.
-    ttl = INACTIVE_TTL if not state['guest'] or state.get('finished') else None
+    if state.get('finished'):
+        # The final position is sent once, never saved. Keep only a blank
+        # challenge for the two current sockets, without moves or chat.
+        await store.delete(key)
+        channel.listing = None
+        channel.chat.clear()
+        channel.next_game = dict(state, moves=[], finished=False, round=state['round'] + 1,
+                                 rematch={'w': False, 'b': False})
+        return
+    ttl = INACTIVE_TTL if not state['guest'] else None
     await store.set(key, json.dumps(state), ex=ttl)
     channel.deadline = time.monotonic() + ttl if ttl else float('inf')
 
 
 async def register(ws, first, role, token, code, channel, key):
+    if channel.next_game is not None:
+        await send(ws, event='expired')
+        return False
     raw = await store.get(key)
     if raw is None:
         if role != 'host' or first.get('resume'):
@@ -174,6 +178,10 @@ async def register(ws, first, role, token, code, channel, key):
         state = json.loads(raw)
         if 'finished' not in state:
             state['finished'] = finished(position(state['moves']))
+        if state['finished']:
+            await store.delete(key)
+            await send(ws, event='expired')
+            return False
     alias = state.get('publicAlias')
     if role == 'guest':
         if alias and not state['guest'] and 'host' not in channel.peers:
@@ -201,6 +209,29 @@ async def register(ws, first, role, token, code, channel, key):
 async def process(ws, channel, key, role, data):
     kind = data.get('type')
     if kind not in ('move', 'rematch', 'chat', 'leave', 'sync', 'alias'):
+        return
+    if channel.next_game is not None:
+        challenge = channel.next_game
+        if kind == 'leave':
+            await send(ws, event='closed')
+            await ws.close()
+        elif kind == 'sync':
+            await ws.send('pong')
+        elif kind == 'rematch' and len(channel.peers) == 2 and data.get('round') == challenge['round'] - 1:
+            color = challenge['hostColor']
+            if role == 'guest':
+                color = 'b' if color == 'w' else 'w'
+            challenge['rematch'][color] = True
+            if all(challenge['rematch'].values()):
+                challenge['rematch'] = {'w': False, 'b': False}
+                await save(key, channel, challenge)
+                channel.next_game = None
+                if challenge.get('publicAlias'):
+                    channel.listing = dict(alias=challenge['publicAlias'], hostColor=challenge['hostColor'], busy=True)
+                await publish(channel, challenge)
+            else:
+                await asyncio.gather(*(send(peer, event='votes', rematch=challenge['rematch'])
+                                       for peer in channel.peers.values()))
         return
     raw = await store.get(key)
     if raw is None or kind == 'leave':
@@ -235,7 +266,7 @@ async def process(ws, channel, key, role, data):
         channel.chat = (channel.chat + [entry])[-80:]
         await asyncio.gather(*(send(p, event='data', data=dict(type='chat-messages', messages=[entry]))
                                for p in channel.peers.values()))
-    elif kind in ('move', 'rematch'):
+    elif kind == 'move':
         valid = action(state, color, data)
         if valid:
             if channel.listing:
