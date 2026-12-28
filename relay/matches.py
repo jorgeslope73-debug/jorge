@@ -25,10 +25,50 @@ class Channel:
     peers: dict = field(default_factory=dict)
     chat: list = field(default_factory=list)
     deadline: float = 0
+    listing: dict | None = None
 
 
 # Render runs one WebSocket worker. Release sockets and chat when both leave.
 channels = WeakValueDictionary()
+
+
+visitors = set()
+
+
+def directory():
+    # One Render worker owns all live sockets. Never enumerate Redis or
+    # expose invitation codes, moves, keys or messages of private games.
+    entries = []
+    connected = len(visitors)
+    for code, channel in list(channels.items()):
+        if not channel.listing or 'host' not in channel.peers or channel.deadline <= time.monotonic():
+            continue
+        connected += len(channel.peers)
+        if channel.listing['busy'] and 'guest' not in channel.peers:
+            continue
+        entries.append(dict(channel.listing, room=None if channel.listing['busy'] else code))
+    entries.sort(key=lambda entry: entry['busy'])
+    return dict(event='lobby', connected=connected, rooms=entries)
+
+
+async def lobby(ws):
+    visitors.add(ws)
+    try:
+        previous = None
+        while True:
+            snapshot = directory()
+            if snapshot != previous:
+                await send(ws, **snapshot)
+                previous = snapshot
+            # A lobby connection is read-only. Wake on close or refresh.
+            try:
+                await asyncio.wait_for(ws.recv(), 1)
+            except TimeoutError:
+                continue
+            await ws.close(1008)
+            return
+    finally:
+        visitors.discard(ws)
 
 
 def digest(token):
@@ -55,7 +95,12 @@ def begin(first):
         raise ValueError('Invalid position')
     if moves and finished(position(moves)):
         raise ValueError('Finished position')
-    return dict(hostColor=color, moves=moves, round=1, rematch={'w': False, 'b': False}, guest=None)
+    alias = first.get('publicAlias')
+    if alias is not None:
+        if moves or not isinstance(alias, str) or not re.fullmatch(r'[\w .-]{1,20}', alias) or not alias.strip():
+            raise ValueError('Invalid public alias')
+        alias = alias.strip()
+    return dict(publicAlias=alias, hostColor=color, moves=moves, round=1, rematch={'w': False, 'b': False}, guest=None)
 
 
 def action(state, color, data):
@@ -117,17 +162,23 @@ async def register(ws, first, role, token, code, channel, key):
         state = begin(first)
     else:
         state = json.loads(raw)
+    alias = state.get('publicAlias')
     if role == 'guest':
+        if alias and not state['guest'] and 'host' not in channel.peers:
+            await send(ws, event='expired')
+            return False
         if state['guest'] not in (None, token):
             await send(ws, event='occupied')
             return False
         state['guest'] = token
     await save(key, channel, state)
+    if alias:
+        channel.listing = dict(alias=alias, hostColor=state['hostColor'], busy=bool(state['guest']))
     old = channel.peers.get(role)
     channel.peers[role] = ws
     if old:
         asyncio.create_task(old.close(4001, 'Replaced'))
-    await send(ws, event='registered', room=code, version=2)
+    await send(ws, event='registered', room=code, version=2, publicAlias=alias)
     await publish(channel, state)
     await send(ws, event='history', messages=channel.chat)
     return True
@@ -162,6 +213,8 @@ async def process(ws, channel, key, role, data):
     elif kind in ('move', 'rematch'):
         valid = action(state, color, data)
         if valid:
+            if channel.listing:
+                channel.listing['hostColor'] = state['hostColor']
             await save(key, channel, state)
         await publish(channel, state, None if valid else ws)
 

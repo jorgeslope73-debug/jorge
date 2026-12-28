@@ -45,6 +45,8 @@ async def session(ws):
     if not isinstance(first, dict):
         return
     role, key = first.get('role'), first.get('key')
+    if role == 'lobby' and first.get('version') == 2:
+        return await matches.lobby(ws)
     if role not in ('host', 'guest') or not isinstance(key, str) or not re.fullmatch('[a-f0-9-]{32,64}', key):
         return
     if (role == 'host' and first.get('version') == 2) or (role == 'guest' and
