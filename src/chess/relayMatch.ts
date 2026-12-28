@@ -140,6 +140,7 @@ export class OnlineMatch {
       const mode = this.mode
       this.send({ version: 2, role: mode.role, key: this.key,
         room: mode.role === 'guest' ? mode.room : undefined,
+        publicAlias: mode.role === 'host' ? mode.publicAlias : undefined,
         resume: this.registered || (mode.role === 'host' && Boolean(mode.resumeRoom)),
         moves: mode.role === 'host' && !this.registered ? mode.saved?.moves : undefined,
         hostColor: this.state.hostColor })
@@ -171,7 +172,7 @@ export class OnlineMatch {
         this.attempts = 0
         this.registered = true
         this.managed = packet.version === 2
-        this.set({ room: packet.room, status: 'connecting', message: 'Recuperando la posición…' })
+        this.set({ publicAlias: typeof packet.publicAlias === 'string' ? packet.publicAlias : undefined, room: packet.room, status: 'connecting', message: 'Recuperando la posición…' })
       } else if (packet.event === 'away' && this.state.status === 'ready') {
         if (this.managed) this.set({ message: 'Tu rival está ausente. La partida sigue activa.' })
         else this.set({ status: 'disconnected', pending: false, message: 'Esperando al anfitrión…' })
@@ -226,7 +227,7 @@ export class OnlineMatch {
       ? { w: rematch.w === true, b: rematch.b === true }
       : noRematch()
     const waiting = data.waiting === true
-    const message = waiting ? 'Esperando al invitado.' :
+    const message = waiting ? (this.state.publicAlias ? 'Sala pública · ' + this.state.publicAlias + ' · Esperando rival…' : 'Esperando al invitado.') :
       data.invalid === true ? 'La jugada no se pudo aplicar. Prueba otra vez.' :
       data.away ? 'Tu rival está ausente. La partida sigue activa.' : ''
     this.set({ status: waiting ? 'waiting' : 'ready', hostColor, round, moves: data.moves,

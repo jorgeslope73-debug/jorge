@@ -14,6 +14,7 @@ import type { SavedGame } from './savedGames'
 import { resumeMode } from './resumeMatch'
 import MatchChat from './MatchChat'
 import { prepareChatSound } from './chatSound'
+import PublicLobby from './PublicLobby'
 import InstallGame from './InstallGame'
 import type { Board3DProps } from './Board3D'
 import { motionDuration } from './boardMotion'
@@ -426,6 +427,7 @@ export default function ChessGame() {
   })
 
   const warmup = useRelayWarmup(mode === null)
+  const recent = !mode && import.meta.env.VITE_CHESS_RELAY ? resumeMode(true) : null
 
   function leave() {
     const url = new URL(window.location.href)
@@ -469,10 +471,11 @@ export default function ChessGame() {
   }
 
   return mode ? <NetworkGame mode={mode} leave={leave} shareOnCreate={shareOnCreate} onSave={saveGame} /> :
-    <Board warmup={warmup} createRoom={createRoom} savedGames={savedGames} resumeGame={resumeGame} deleteGame={deleteGame} />
+    <Board start={import.meta.env.VITE_CHESS_RELAY ? setMode : undefined} recent={recent} warmup={warmup} createRoom={createRoom} savedGames={savedGames} resumeGame={resumeGame} deleteGame={deleteGame} />
 }
 
-function Board({ online, warmup, createRoom, shareOnCreate = false, savedGames = [], resumeGame, deleteGame }: {
+function Board({ online, start, recent, warmup, createRoom, shareOnCreate = false, savedGames = [], resumeGame, deleteGame }: {
+  start?: (mode: MatchMode) => void; recent?: MatchMode | null
   warmup?: ReturnType<typeof useRelayWarmup>
   online?: OnlineBoard; createRoom?: (share?: boolean) => void; shareOnCreate?: boolean
   savedGames?: SavedGame[]; resumeGame?: (game: SavedGame) => void; deleteGame?: (id: string) => boolean
@@ -542,14 +545,15 @@ function Board({ online, warmup, createRoom, shareOnCreate = false, savedGames =
   const checkedSquare = inCheck ? board.flat().find(piece => piece?.type === 'k' && piece.color === turn)?.square ?? null : null
   const opponent = turn === 'w' ? 'b' : 'w'
   const statusColor = game.isCheckmate() ? opponent : turn
-  const status: GameStatus = online ? gameStatus(game, moves.length > 0, playerColor) : { title: 'Juega con un amigo', detail: 'Jugarás contra la persona a la que envíes el enlace de la partida.', tone: 'normal' }
+  const status: GameStatus = online ? gameStatus(game, moves.length > 0, playerColor) : { title: 'Elige cómo jugar', detail: 'Comparte un enlace privado con un amigo o busca rival en la sala pública.', tone: 'normal' }
   const statusClass = `chess-feedback--${status.tone}${myTurn && status.tone === 'normal' ? ' chess-feedback--my-turn' : ''}`
   const moveDescription = lastMove ? describeMove(lastMove, playerColor) : null
   const showFeedback = Boolean(online && (connected || lastMove))
   const files = flipped ? 'hgfedcba' : 'abcdefgh'
   const topColor = flipped ? 'w' : 'b'
   const bottomColor = flipped ? 'b' : 'w'
-  const showShare = !online || (online.mode.role === 'host' && !online.state.terminal)
+  const publicAlias = online?.state.publicAlias || (online?.mode.role === 'host' && online.mode.publicAlias)
+  const showShare = !online || (online.mode.role === 'host' && !online.state.terminal && !publicAlias)
   const roomReady = Boolean(online?.state.room)
   const creatingLink = online?.mode.role === 'host' && !online.mode.resumeRoom &&
     online.state.status === 'connecting' && !roomReady
@@ -666,9 +670,11 @@ function Board({ online, warmup, createRoom, shareOnCreate = false, savedGames =
                 if (!online) createRoom?.(true)
                 else showDialog('share', event.currentTarget)
               }}>
-              <Link2 size={17} aria-hidden="true" /> Compartir partida
+              <Link2 size={17} aria-hidden="true" /> {online ? 'Compartir partida' : 'Crear partida privada'}
             </button>
           )}
+          {!online && start && <PublicLobby mobile start={start} />}
+          {!online && start && recent && <button className="chess-control chess-mobile-saved" onClick={() => start(recent)}>Reanudar partida</button>}
           {!online && savedGames.length > 0 && (
             <button type="button" className="chess-control chess-mobile-saved" onClick={(event) => showDialog('saved', event.currentTarget)}><FolderOpen size={17} aria-hidden="true" /> Partidas guardadas</button>
           )}
@@ -798,14 +804,16 @@ function Board({ online, warmup, createRoom, shareOnCreate = false, savedGames =
                     <button type="button" className="chess-control chess-save-button" disabled={!saveable} onClick={() => saveSnapshot()}><Save size={17} aria-hidden="true" /> Guardar partida</button>
                   )}
                   {savedMessage && <p className={`chess-save-feedback${savedMessage.ok ? '' : ' chess-save-error'}`} role={savedMessage.ok ? 'status' : 'alert'}>{savedMessage.text}</p>}
-                  <button type="button" className="chess-control" onClick={(event) => showDialog('leave', event.currentTarget)}>Salir</button>
+                  <button type="button" className="chess-control" onClick={(event) => showDialog('leave', event.currentTarget)}>{publicAlias && online.state.status === 'waiting' ? 'Cancelar espera' : 'Salir'}</button>
                   <a className="chess-lobby-link" href={window.location.pathname} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" /> Otra partida en otra pestaña</a>
                 </>
               ) : (
                 <>
                   {!linkProgress && (
-                    <button type="button" className="chess-control chess-control--primary" onClick={() => createRoom?.()}><Users size={17} aria-hidden="true" /> Crear partida en red <ChevronRight className="chess-control-arrow" size={17} aria-hidden="true" /></button>
+                    <button type="button" className="chess-control chess-control--primary" onClick={() => createRoom?.(true)}><Users size={17} aria-hidden="true" /> Crear partida privada <ChevronRight className="chess-control-arrow" size={17} aria-hidden="true" /></button>
                   )}
+                  {start && <PublicLobby start={start} />}
+                  {start && recent && <button className="chess-control" onClick={() => start(recent)}>Reanudar partida</button>}
                   {savedGames.length > 0 && <button type="button" className="chess-control" onClick={(event) => showDialog('saved', event.currentTarget)}><FolderOpen size={17} aria-hidden="true" /> Partidas guardadas</button>}
                 </>
               )}
@@ -846,7 +854,7 @@ function Board({ online, warmup, createRoom, shareOnCreate = false, savedGames =
             ) : dialog?.type === 'leave' && online ? (
               <>
                 <Dialog.Title>Salir de la partida en red</Dialog.Title>
-                <Dialog.Description>{online.state.terminal ? 'Volverás a la pantalla de inicio.' : online.mode.role === 'host' ? 'Tu rival se desconectará y este enlace dejará de funcionar.' : 'Puedes volver con el mismo enlace desde este navegador mientras la sala siga activa.'}</Dialog.Description>
+                <Dialog.Description>{online.state.terminal ? 'Volverás a la pantalla de inicio.' : publicAlias && online.state.status === 'waiting' ? 'La partida desaparecerá de la sala pública.' : online.mode.role === 'host' ? 'Tu rival se desconectará y este enlace dejará de funcionar.' : 'Puedes volver con el mismo enlace desde este navegador mientras la sala siga activa.'}</Dialog.Description>
                 {saveable && <button type="button" className="chess-control chess-control--primary" onClick={() => saveSnapshot(true)}><Save size={17} aria-hidden="true" /> Guardar y salir</button>}
                 {savedMessage && !savedMessage.ok && <p className="chess-save-error" role="alert">{savedMessage.text}</p>}
                 <div className="chess-dialog-actions">

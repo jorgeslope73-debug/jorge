@@ -17,12 +17,12 @@ function snapshot(room: string, role: MatchMode['role']) {
   } catch { /* Storage is optional. */ }
 }
 
-export function resumeMode(): MatchMode | null {
+export function resumeMode(lastPlayed = false): MatchMode | null {
   try {
     const url = new URL(window.location.href)
     let room = url.searchParams.get('reanudar')
     let role: MatchMode['role'] = 'host'
-    if (!room && (window.matchMedia('(display-mode: standalone)').matches ||
+    if (!room && (lastPlayed || window.matchMedia('(display-mode: standalone)').matches ||
         (navigator as Navigator & { standalone?: boolean }).standalone)) {
       const current = localStorage.getItem(last)
       role = current?.startsWith('guest:') ? 'guest' : 'host'
@@ -57,6 +57,13 @@ export function remember(mode: MatchMode, key: string, state: MatchState) {
       role: mode.role, key, moves: state.moves, color: playerColorFor(mode, state), expires: Date.now() + lifetime,
     }))
     localStorage.setItem(last, id)
+    if (mode.role === 'guest' && state.publicAlias) {
+      const url = new URL(window.location.href)
+      if (url.searchParams.get('partida') !== room) {
+        url.searchParams.set('partida', room)
+        window.history.replaceState(window.history.state, '', url)
+      }
+    }
     if (mode.role === 'host') {
       const url = new URL(window.location.href)
       if (url.searchParams.get('reanudar') !== room) {
