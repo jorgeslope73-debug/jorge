@@ -13,7 +13,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from websockets.exceptions import ConnectionClosed
 
-TTL = 24 * 60 * 60
+INACTIVE_TTL = 24 * 60 * 60
 MAX_PLIES = 20000
 store = Redis.from_url(os.environ.get("CHESS_REDIS_URL", "redis://localhost:6379"),
                        decode_responses=True, socket_timeout=5, socket_connect_timeout=5)
@@ -116,7 +116,7 @@ def action(state, color, data):
             return False
         state['rematch'][color] = True
         if all(state['rematch'].values()):
-            state.update(moves=[], round=state['round'] + 1, rematch={'w': False, 'b': False})
+            state.update(moves=[], finished=False, round=state['round'] + 1, rematch={'w': False, 'b': False})
         return True
     if (data.get('revision') != len(state['moves']) or len(state['moves']) >= MAX_PLIES
             or board.turn != (color == 'w') or finished(board)):
@@ -132,6 +132,8 @@ def action(state, color, data):
     except ValueError:
         return False
     state['moves'].append(board.san(move))
+    board.push(move)
+    state['finished'] = finished(board)
     return True
 
 
@@ -151,8 +153,11 @@ async def publish(channel, state, invalid=None, recipient=None):
 
 
 async def save(key, channel, state):
-    await store.set(key, json.dumps(state), ex=TTL)
-    channel.deadline = time.monotonic() + TTL
+    # Only unmatched invitations and completed games expire. Redis SET
+    # without EX also removes the old invitation TTL when the guest joins.
+    ttl = INACTIVE_TTL if not state['guest'] or state.get('finished') else None
+    await store.set(key, json.dumps(state), ex=ttl)
+    channel.deadline = time.monotonic() + ttl if ttl else float('inf')
 
 
 async def register(ws, first, role, token, code, channel, key):
@@ -167,6 +172,8 @@ async def register(ws, first, role, token, code, channel, key):
         state = begin(first)
     else:
         state = json.loads(raw)
+        if 'finished' not in state:
+            state['finished'] = finished(position(state['moves']))
     alias = state.get('publicAlias')
     if role == 'guest':
         if alias and not state['guest'] and 'host' not in channel.peers:
@@ -196,9 +203,12 @@ async def process(ws, channel, key, role, data):
     if kind not in ('move', 'rematch', 'chat', 'leave', 'sync', 'alias'):
         return
     raw = await store.get(key)
-    if raw is None or (kind == 'leave' and role == 'host'):
+    if raw is None or kind == 'leave':
         if raw is not None:
             await store.delete(key)
+            channel.listing = None
+            channel.chat.clear()
+            await send(ws, event='closed')
         for peer in channel.peers.values():
             asyncio.create_task(peer.close(4004, 'Room closed'))
         channel.peers.clear()
