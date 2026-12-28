@@ -88,6 +88,10 @@ def position(moves):
     return board
 
 
+def valid_alias(value):
+    return isinstance(value, str) and bool(re.fullmatch(r'[\w .-]{1,20}', value)) and bool(value.strip())
+
+
 def begin(first):
     color = first.get('hostColor', 'w')
     moves = first.get('moves', [])
@@ -97,7 +101,7 @@ def begin(first):
         raise ValueError('Finished position')
     alias = first.get('publicAlias')
     if alias is not None:
-        if moves or not isinstance(alias, str) or not re.fullmatch(r'[\w .-]{1,20}', alias) or not alias.strip():
+        if moves or not valid_alias(alias):
             raise ValueError('Invalid public alias')
         alias = alias.strip()
     return dict(publicAlias=alias, hostColor=color, moves=moves, round=1, rematch={'w': False, 'b': False}, guest=None)
@@ -141,7 +145,8 @@ async def send(ws, **packet):
 async def publish(channel, state, invalid=None, recipient=None):
     public = {k: state[k] for k in ('hostColor', 'round', 'moves', 'rematch')}
     await asyncio.gather(*(send(ws, event='data', data=dict(
-        public, type='state', rematchSupported=True, invalid=ws is invalid,
+        public, hostAlias=state.get('publicAlias') or state.get('hostAlias'),
+        guestAlias=state.get('guestAlias'), type='state', rematchSupported=True, invalid=ws is invalid,
         waiting=not state['guest'], away=len(channel.peers) < 2)) for ws in channel.peers.values() if recipient is None or ws is recipient))
 
 
@@ -170,6 +175,8 @@ async def register(ws, first, role, token, code, channel, key):
         if state['guest'] not in (None, token):
             await send(ws, event='occupied')
             return False
+        if not state['guest'] and valid_alias(first.get('alias')):
+            state['guestAlias'] = first['alias'].strip()
         state['guest'] = token
     await save(key, channel, state)
     if alias:
@@ -186,7 +193,7 @@ async def register(ws, first, role, token, code, channel, key):
 
 async def process(ws, channel, key, role, data):
     kind = data.get('type')
-    if kind not in ('move', 'rematch', 'chat', 'leave', 'sync'):
+    if kind not in ('move', 'rematch', 'chat', 'leave', 'sync', 'alias'):
         return
     raw = await store.get(key)
     if raw is None or (kind == 'leave' and role == 'host'):
@@ -200,7 +207,15 @@ async def process(ws, channel, key, role, data):
     color = state['hostColor']
     if role == 'guest':
         color = 'b' if color == 'w' else 'w'
-    if kind == 'sync':
+    if kind == 'alias':
+        value = data.get('alias')
+        if role == 'host' and state.get('publicAlias'):
+            return
+        if value == '' or valid_alias(value):
+            state[role + 'Alias'] = value.strip()
+            await save(key, channel, state)
+            await publish(channel, state)
+    elif kind == 'sync':
         await publish(channel, state, recipient=ws)
     elif kind == 'chat':
         text = data.get('text')
